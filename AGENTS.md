@@ -4,7 +4,9 @@ alwaysApply: true
 
 ## Project Overview
 
-This is a Pebble smartwatch application written in C using the Pebble SDK.
+This is a Pebble watch app written in C using the Pebble SDK, with a
+PebbleKit JS phone component that fetches and normalizes chess.com and lichess
+game data.
 
 ## Supported Platforms
 
@@ -17,13 +19,23 @@ The app targets multiple Pebble watch models:
 - flint (Pebble 2 Duo)
 - gabbro (Pebble Round 2)
 
-Alloy (embedded JavaScript) projects run on emery and gabbro only.
-
 ## Commands
 
 ```bash
 # Build the app for all platforms
 pebble build
+
+# Run phone-side unit tests
+npm test
+
+# Run host C tests and phone-side unit tests
+npm run test:all
+
+# Build an unoptimized debug bundle with a separate UUID
+npm run build:debug
+
+# Build a network-free sample-data bundle for emulator testing
+npm run build:fixtures
 
 # Clean build artifacts
 pebble clean
@@ -70,22 +82,29 @@ The `--vnc` flag enables a VNC-based display backend that doesn't require X11.
 ## Project Structure
 
 ```
-src/c/           - C source files for the watchapp
-src/pkjs/        - PebbleKitJS files (currently empty)
-worker_src/c/    - Worker source files (optional, not present)
-resources/       - Images, fonts, and other resources (not present)
+src/c/           - C watch app, UI, model, settings, and AppMessage modules
+src/pkjs/        - Clay settings, API clients, cache, parser, fixtures, and phone protocol
+resources/       - Chess-piece sprites, app icon, and source artwork
+test/host/       - Native C tests with a Pebble API shim
+test/pkjs/       - Node.js phone-component tests
 ```
+
 ## Configuration
 
-By default, this project is initialized as a watchface. To make it an app, replace "watchface": true with "watchface": false in package.json.
+Open the app's settings in the Pebble mobile app to enter chess.com and/or
+lichess usernames and choose theme, status-mode, and timeline reminder options.
+No chess.com or lichess password or account token is required.
 
 ## Architecture
 
 The application follows the standard Pebble app architecture:
 
-1. **Main Entry Point**: `src/c` - The `main()` function initializes the app and starts the event loop
-2. **Window Management**: Single window app with text layer for displaying button press feedback
-3. **Event Handling**: Button click handlers registered via `prv_click_config_provider` for UP, DOWN, and SELECT buttons
+1. **Watch app**: `src/c/main.c` initializes settings, game slots, communication,
+   the main window, and App Glance.
+2. **Phone component**: `src/pkjs/index.js` manages configuration, polling,
+   cached source data, aggregation, AppMessage updates, and timeline reminders.
+3. **Data sources**: chess.com and lichess adapters normalize supported games;
+   the watch renders supplied positions and does not implement move entry.
 
 ## SDK Documentation
 

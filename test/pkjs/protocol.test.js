@@ -1,0 +1,38 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const protocol = require('../../src/pkjs/protocol');
+
+test('keeps game identifiers in the positive signed 32-bit range', function() {
+  const id = protocol.hashKey('lichess:fixture-live');
+  assert.ok(id > 0);
+  assert.ok(id <= 0x7fffffff);
+});
+
+test('encodes a game payload with bounded strings and little-endian fields', function() {
+  const payload = protocol.upsertPayload({
+    key: 'chesscom:123',
+    board: new Array(32).fill(0),
+    lastFrom: 1,
+    lastTo: 63,
+    flags: 3,
+    deadline: 0x12345678,
+    period: 259200,
+    userClock: 86400,
+    opponentClock: 3600,
+    userRating: 1500,
+    oppRating: 1600,
+    opponent: 'A very long opponent name that must be clipped',
+    moves: '1.e4 1...e5',
+    result: '',
+    tcLabel: 'Lichess Correspondence 3d'
+  });
+
+  assert.equal(payload.MSG, protocol.MESSAGE.GAME_UPSERT);
+  assert.equal(payload.LAST_SQ.length, 2);
+  assert.deepEqual(payload.CLOCKS.slice(0, 4), [0x80, 0x51, 0x01, 0x00]);
+  assert.deepEqual(payload.RATINGS.slice(0, 2), [0xdc, 0x05]);
+  assert.equal(Buffer.byteLength(payload.OPPONENT, 'utf8') <= 25, true);
+  assert.equal(payload.MOVES, '1.e4 1...e5');
+});

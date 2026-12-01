@@ -1,0 +1,174 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const chesscom = require('../../src/pkjs/sources/chesscom');
+const lichess = require('../../src/pkjs/sources/lichess');
+
+const initialFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const afterE4Fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+
+test('normalizes a chess.com daily game with the configured player to move', function() {
+  const game = chesscom.normalizeGame({
+    url: 'https://www.chess.com/game/daily/12345',
+    fen: afterE4Fen,
+    pgn: '[Event "daily"]\n\n1. e4',
+    rules: 'chess',
+    time_control: '1/259200',
+    time_class: 'daily',
+    turn: 'black',
+    move_by: 1890000000,
+    white: {username: 'Alice', rating: 1200},
+    black: {username: 'Bob', rating: 1400}
+  }, 'bob', false);
+
+  assert.equal(game.key, 'chesscom:12345');
+  assert.equal(game.userWhite, false);
+  assert.equal(game.userToMove, true);
+  assert.equal(game.period, 259200);
+  assert.equal(game.lastFrom, 52);
+  assert.equal(game.lastTo, 36);
+  assert.equal(game.opponent, 'Alice');
+});
+
+test('skips unsupported chess.com variants', function() {
+  const game = chesscom.normalizeGame({
+    url: 'https://www.chess.com/game/daily/12345',
+    rules: 'bughouse',
+    white: {username: 'Alice'},
+    black: {username: 'Bob'}
+  }, 'bob', false);
+
+  assert.equal(game, null);
+});
+
+test('accepts Chess.com active-game player URLs for either configured color', function() {
+  const raw = {
+    url: 'https://www.chess.com/game/daily/12345',
+    fen: afterE4Fen,
+    pgn: '1. e4',
+    time_control: '1/259200',
+    time_class: 'daily',
+    turn: 'black',
+    move_by: 1890000000,
+    white: 'https://api.chess.com/pub/player/alice',
+    black: 'https://api.chess.com/pub/player/bob'
+  };
+  const black = chesscom.normalizeGame(raw, 'Bob', false);
+  assert.equal(black.opponent, 'alice');
+  assert.equal(black.userToMove, true);
+  assert.equal(black.deadline, raw.move_by);
+  assert.equal(black.userRating, 0);
+
+  const white = chesscom.normalizeGame(raw, 'Alice', false);
+  assert.equal(white.opponent, 'bob');
+  assert.equal(white.userWhite, true);
+  assert.equal(white.userToMove, false);
+});
+
+test('preserves the checked side independently of whose turn it is after a game ends', function() {
+  const cases = [
+    {fen: '7k/6Q1/6K1/8/8/8/8/8 b - - 0 1', san: 'Qg7#', whiteToMove: false},
+    {fen: '8/8/8/8/8/6k1/6q1/7K w - - 0 1', san: 'Qg2#', whiteToMove: true}
+  ];
+  cases.forEach(function(item) {
+    ['Alice', 'Bob'].forEach(function(user) {
+      const cc = chesscom.normalizeGame({
+        url: 'https://www.chess.com/game/daily/12345',
+        fen: item.fen,
+        pgn: item.san,
+        white: {username: 'Alice'},
+        black: {username: 'Bob'}
+      }, user, true);
+      const li = lichess.normalizeGame({
+        id: 'mate',
+        variant: 'standard',
+        lastFen: item.fen,
+        moves: item.san,
+        players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
+      }, user, true);
+      [cc, li].forEach(function(game) {
+        assert.equal(game.check, true);
+        assert.equal(game.userToMove, false);
+        assert.equal(Boolean(game.flags & 128), item.whiteToMove);
+      });
+    });
+  });
+});
+
+test('normalizes a lichess correspondence game and trusts its UCI last move', function() {
+  const lastMoveAt = 1890000000000;
+  const game = lichess.normalizeGame({
+    id: 'abc123',
+    variant: 'standard',
+    lastFen: afterE4Fen,
+    moves: '1. e4',
+    lastMove: 'e2e4',
+    lastMoveAt: lastMoveAt,
+    daysPerTurn: 3,
+    players: {
+      white: {user: {name: 'Alice'}, rating: 1500},
+      black: {user: {name: 'Bob'}, rating: 1600}
+    }
+  }, 'bob', false);
+
+  assert.equal(game.key, 'lichess:abc123');
+  assert.equal(game.userWhite, false);
+  assert.equal(game.userToMove, true);
+  assert.equal(game.deadline, Math.floor(lastMoveAt / 1000) + 3 * 86400);
+  assert.equal(game.lastFrom, 52);
+  assert.equal(game.lastTo, 36);
+  assert.equal(game.opponent, 'Alice');
+});
+
+test('supports Chess960 and maps lichess king-to-rook castling to the king destination', function() {
+  const game = lichess.normalizeGame({
+    id: '960abc',
+    variant: 'chess960',
+    lastFen: '4k3/8/8/8/8/8/8/5RK1 b - - 1 1',
+    moves: '1. O-O',
+    lastMove: 'f1h1',
+    lastMoveAt: 1890000000000,
+    daysPerTurn: 2,
+    players: {
+      white: {user: {name: 'Alice'}},
+      black: {user: {name: 'Bob'}}
+    }
+  }, 'bob', false);
+
+  assert.equal(game.variant, 'chess960');
+  assert.equal(game.lastFrom, 61);
+  assert.equal(game.lastTo, 62);
+});
+
+test('fills missing Chess.com ratings from player stats', function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const requested = [];
+  net.request = function(url) {
+    requested.push(url);
+    if (url.indexOf('/bob/') >= 0) return Promise.reject({code: 'HTTP_ERROR'});
+    return Promise.resolve({body: JSON.stringify({
+      chess_daily: {last: {rating: 1328}},
+      chess960_daily: {last: {rating: 988}}
+    })});
+  };
+  const game = chesscom.normalizeGame({
+    url: 'https://www.chess.com/game/daily/1',
+    fen: initialFen,
+    pgn: '',
+    rules: 'chess960',
+    time_class: 'daily',
+    white: 'https://api.chess.com/pub/player/Alice',
+    black: 'https://api.chess.com/pub/player/Bob'
+  }, 'alice', false);
+  return chesscom.fillRatings([game], 'alice').then(function(games) {
+    net.request = originalRequest;
+    assert.equal(requested.length, 2);
+    assert.equal(games[0].userRating, 988);
+    assert.equal(games[0].oppRating, 0);
+  }, function(error) {
+    net.request = originalRequest;
+    throw error;
+  });
+});

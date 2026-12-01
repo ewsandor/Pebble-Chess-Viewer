@@ -1,0 +1,317 @@
+'use strict';
+
+const Clay = require('@rebble/clay');
+const clayConfig = require('./config.json');
+const customClay = require('./custom-clay');
+const store = require('./store');
+const protocol = require('./protocol');
+const aggregate = require('./aggregate');
+const chesscom = require('./sources/chesscom');
+const lichess = require('./sources/lichess');
+const timeline = require('./timeline');
+const log = require('./log');
+
+const STATUS_SOURCE_ERROR = 2;
+const STATUS_FORCED_REFRESH_ERROR = 5;
+
+const clay = new Clay(clayConfig, customClay, {autoHandleEvents: false});
+
+let settings = store.loadSettings();
+let cachedGames = store.loadGames();
+let connected = false;
+let cycleRunning = false;
+let pollTimer = null;
+let archivePending = true;
+let finishedPending = true;
+let forcePending = false;
+let sourcePauseUntil = {chesscom: 0, lichess: 0};
+let sourceBackoff = {chesscom: 0, lichess: 0};
+let lastForcedRefresh = 0;
+let lastRefreshHadErrors = false;
+let fixtureGames = null;
+
+function normalizeSettings(raw) {
+  function value(key, fallback) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) return fallback;
+    const item = raw[key];
+    return item && typeof item === 'object' && Object.prototype.hasOwnProperty.call(item, 'value') ?
+      item.value : item;
+  }
+  const theme = Number(value('THEME', settings.theme));
+  return {
+    ccUser: String(value('CC_USER', settings.ccUser) || '').trim(),
+    liUser: String(value('LI_USER', settings.liUser) || '').trim(),
+    theme: theme >= 0 && theme <= 3 ? theme : 0,
+    modeMoves: value('MODE_MOVES', settings.modeMoves) !== false,
+    modeClocks: value('MODE_CLOCKS', settings.modeClocks) !== false,
+    modeRatings: value('MODE_RATINGS', settings.modeRatings) !== false,
+    modeSource: value('MODE_SOURCE', settings.modeSource) !== false,
+    pinEnable: value('PIN_ENABLE', settings.pinEnable) !== false,
+    remind1d: value('REMIND_1D', settings.remind1d) !== false,
+    remind1h: value('REMIND_1H', settings.remind1h) !== false,
+    remind10m: value('REMIND_10M', settings.remind10m) !== false
+  };
+}
+
+function publishGames() {
+  if (!connected || protocol.getCapacity() <= 0) return Promise.resolve();
+  const allGames = cachedGames.chesscom.concat(cachedGames.lichess);
+  const prepared = aggregate.prepare(allGames, protocol.getCapacity());
+  return protocol.syncGames(prepared.visible, prepared.total).then(function() {
+    return timeline.sync(prepared.all, settings);
+  }).catch(function(error) {
+    log.error('Unable to transfer updated games', error.message);
+  });
+}
+
+function settingsChanged(raw) {
+  const previous = settings;
+  const updated = normalizeSettings(raw || {});
+  const accountsChanged = previous.ccUser !== updated.ccUser ||
+    previous.liUser !== updated.liUser;
+  settings = updated;
+  store.saveSettings(settings);
+  if (!connected) return;
+
+  protocol.sendSettings(settings).catch(function(error) {
+    log.error('Unable to send display settings', error.message);
+  });
+  if (fixtureGames) {
+    cachedGames = fixtureGames;
+    store.saveGames(cachedGames);
+    publishGames();
+    return;
+  }
+  if (accountsChanged) {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    cachedGames = {chesscom: [], lichess: []};
+    store.saveGames(cachedGames);
+    archivePending = true;
+    finishedPending = true;
+    protocol.clear().then(function() {
+      return timeline.sync([], settings).then(function() {
+        return requestRefresh(false);
+      });
+    }).catch(function(error) {
+      log.error('Unable to clear old account games', error.message);
+    });
+  } else {
+    publishGames();
+  }
+}
+
+function onHello(payload) {
+  if (Number(payload.PROTO) !== 1) {
+    log.error('Watch protocol version mismatch', String(payload.PROTO));
+    return;
+  }
+  connected = true;
+  protocol.setCapacity(payload.CAPACITY);
+  protocol.sendSettings(settings).then(function() {
+    if (fixtureGames) {
+      cachedGames = fixtureGames;
+      store.saveGames(cachedGames);
+    }
+    return publishGames();
+  }).then(function() {
+    if (fixtureGames) {
+      return protocol.sendStatus(0, 0);
+    }
+    if (!settings.ccUser && !settings.liUser) {
+      return timeline.sync([], settings).then(function() {
+        return protocol.sendStatus(1, 0);
+      });
+    }
+    return requestRefresh(false);
+  }).catch(function(error) {
+    log.error('Unable to initialize watch session', error.message);
+  });
+}
+
+function errorCode(error) {
+  const message = String(error && error.message || '');
+  if (error && error.code === 'RATE_LIMIT') return 'RATE_LIMIT';
+  if (/PERMISSION_DENIED/i.test(message)) return 'PERMISSION_DENIED';
+  return error && error.code || 'REQUEST_ERROR';
+}
+
+function recoverableSourceError(source, error) {
+  const code = errorCode(error);
+  if (code === 'RATE_LIMIT') {
+    sourcePauseUntil[source] = Date.now() + 60000;
+    sourceBackoff[source] = 0;
+  } else {
+    sourceBackoff[source] = Math.min(sourceBackoff[source] + 1, 3);
+    const seconds = Math.min(60 * Math.pow(2, sourceBackoff[source] - 1), 300);
+    sourcePauseUntil[source] = Date.now() + seconds * 1000;
+  }
+  log.error((source === 'chesscom' ? 'Chess.com' : 'Lichess') + ' request failed', code);
+  lastRefreshHadErrors = true;
+}
+
+function sourceIsConfigured(source) {
+  return source === 'chesscom' ? !!settings.ccUser : !!settings.liUser;
+}
+
+function mergeSourceGames(source, fresh) {
+  const previous = cachedGames[source] || [];
+  const freshActive = fresh.filter(function(game) { return !game.ended; });
+  const freshEnded = fresh.filter(function(game) { return game.ended; });
+  const seen = {};
+  fresh.forEach(function(game) { seen[game.key] = true; });
+  previous.forEach(function(game) {
+    if (game.ended && !seen[game.key]) {
+      freshEnded.push(game);
+      seen[game.key] = true;
+    }
+  });
+  const priorActive = previous.filter(function(game) { return !game.ended; });
+  const activeKeys = {};
+  freshActive.forEach(function(game) { activeKeys[game.key] = true; });
+  if (priorActive.some(function(game) { return !activeKeys[game.key]; })) {
+    if (source === 'chesscom') archivePending = true;
+    else finishedPending = true;
+  }
+  return freshActive.concat(freshEnded);
+}
+
+function requestSource(source) {
+  if (!sourceIsConfigured(source)) return Promise.resolve();
+  if (Date.now() < sourcePauseUntil[source]) return Promise.resolve();
+  if (source === 'chesscom') {
+    return chesscom.fetchGames(settings.ccUser, archivePending).then(function(games) {
+      cachedGames.chesscom = mergeSourceGames('chesscom', games);
+      archivePending = false;
+      sourceBackoff.chesscom = 0;
+      sourcePauseUntil.chesscom = 0;
+    }).catch(function(error) {
+      recoverableSourceError('chesscom', error);
+    });
+  }
+  return lichess.fetchGames(settings.liUser, finishedPending).then(function(games) {
+    cachedGames.lichess = mergeSourceGames('lichess', games);
+    finishedPending = false;
+    sourceBackoff.lichess = 0;
+    sourcePauseUntil.lichess = 0;
+  }).catch(function(error) {
+    recoverableSourceError('lichess', error);
+  });
+}
+
+function nextPollDelay() {
+  const all = cachedGames.chesscom.concat(cachedGames.lichess);
+  const fast = all.some(function(game) {
+    return !game.ended && (game.live || !game.userToMove);
+  });
+  const regular = fast ? 60000 : 300000;
+  const pauses = ['chesscom', 'lichess'].filter(sourceIsConfigured).map(function(source) {
+    return Math.max(0, sourcePauseUntil[source] - Date.now());
+  });
+  const remainingPause = pauses.length ? Math.max.apply(Math, pauses) : 0;
+  return Math.max(regular, remainingPause);
+}
+
+function scheduleNextPoll() {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(function() {
+    pollTimer = null;
+    requestRefresh(false);
+  }, nextPollDelay());
+}
+
+function requestRefresh(forced) {
+  if (!connected || cycleRunning) {
+    if (cycleRunning && forced) forcePending = true;
+    return Promise.resolve();
+  }
+  if (fixtureGames) {
+    cachedGames = fixtureGames;
+    store.saveGames(cachedGames);
+    return publishGames().then(function() {
+      return protocol.sendStatus(0, 0);
+    });
+  }
+  if (forced) {
+    const now = Date.now();
+    if (now - lastForcedRefresh < 10000) return Promise.resolve();
+    lastForcedRefresh = now;
+  }
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (!settings.ccUser && !settings.liUser) {
+    return protocol.sendStatus(1, 0);
+  }
+
+  cycleRunning = true;
+  lastRefreshHadErrors = false;
+  const wasForced = forced;
+  return Promise.all([requestSource('chesscom'), requestSource('lichess')]).then(function() {
+    store.saveGames(cachedGames);
+    return publishGames();
+  }).then(function() {
+    if (lastRefreshHadErrors) {
+      const status = wasForced ? STATUS_FORCED_REFRESH_ERROR : STATUS_SOURCE_ERROR;
+      return protocol.sendStatus(status, 0);
+    }
+    return Promise.resolve();
+  }).catch(function(error) {
+    log.error('Refresh cycle failed', error.message);
+  }).then(function() {
+    cycleRunning = false;
+    scheduleNextPoll();
+    if (forcePending) {
+      forcePending = false;
+      requestRefresh(true);
+    } else if (wasForced) {
+      log.info('Forced refresh completed');
+    }
+  });
+}
+
+function onAppMessage(event) {
+  const payload = event && event.payload || {};
+  if (Number(payload.MSG) === protocol.MESSAGE.HELLO) {
+    onHello(payload);
+  } else if (Number(payload.MSG) === protocol.MESSAGE.REFRESH_REQUEST) {
+    requestRefresh(true);
+  }
+}
+
+Pebble.addEventListener('ready', function() {
+  settings = store.loadSettings();
+  cachedGames = store.loadGames();
+  log.info('Phone component ready');
+});
+
+Pebble.addEventListener('appmessage', onAppMessage);
+Pebble.addEventListener('showConfiguration', function() {
+  Pebble.openURL(clay.generateUrl());
+});
+Pebble.addEventListener('webviewclosed', function(event) {
+  if (!event || !event.response) return;
+  try {
+    const raw = clay.getSettings(event.response, false);
+    settingsChanged(raw);
+  } catch (error) {
+    log.error('Unable to parse configuration response', error.message);
+  }
+});
+
+module.exports = {
+  normalizeSettings: normalizeSettings,
+  nextPollDelay: nextPollDelay,
+  mergeSourceGames: mergeSourceGames,
+  enableFixtureMode: function(games) {
+    if (!games || !Array.isArray(games.chesscom) || !Array.isArray(games.lichess)) {
+      throw new Error('Fixture data must provide chesscom and lichess game arrays');
+    }
+    fixtureGames = games;
+    cachedGames = fixtureGames;
+    store.saveGames(cachedGames);
+  }
+};

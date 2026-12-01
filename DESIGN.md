@@ -146,7 +146,7 @@ Each REQUIREMENTS.md statement is assigned an identifier, used in the rest of th
 | INF-3 | Tag-based release gated on comprehensive tests | §15.3 |
 | INF-4 | Automated store screenshots for all hardware | §15.3 |
 | INF-5 | Deterministic local and CI tests without AI tools | §15.1 |
-| INF-6 | Manifest v2 with permissions; graceful handling of denial | §10.5 |
+| INF-6 | Manifest v2 declares permissions; denial handling is limited by the SDK | §10.5 |
 | INF-7 | README.md and AGENTS.md maintained | §15.5 |
 | STY-1 | Documented, modular, SDK-style, not over-engineered code | §5.5 |
 
@@ -224,7 +224,7 @@ REQUIREMENTS.md.
 | ID | Amendment / decision | Affects | Rationale |
 |---|---|---|---|
 | A-1 | **Farewell To King is not used.** The watch holds no chess logic and only renders a pre-computed board. Chess logic runs on the phone. | DEP-3 | §3.1: 40–52 KB of code against 24/64 KB budgets. Phone-side logic removes the barrier on every platform. |
-| A-2 | **chess.js 1.4.x** (BSD-2-Clause) is the phone-side chess library. A project script lowers it to ES2015 with **esbuild**; the output is committed as a generated vendor file and verified by CI. If real-phone verification (O-4) shows an incompatibility, it is replaced **at implementation time** by a minimal PKJS SAN replay. Only one replay implementation ships; there is no runtime switch. At runtime, a replay failure for one game degrades that game to a destination-only highlight (§7.1). | DEP-1 | §3.3. Alternatives rejected: chess.js 0.12 (unmaintained line), chessops (GPL-3.0, incompatible with MIT distribution), pgn-parser (no move legality). |
+| A-2 | **A first-party SAN replay in `position.js` is used; chess.js is not shipped.** During implementation, esbuild could not lower the pinned chess.js 1.4.x bundle to ES2015 because it contains BigInt literals in hash initialization. The design's implementation-time fallback was therefore used; there is no runtime switch. The parser handles the PGN mainline, standard moves and castling, and accepts a full move highlight only when replayed piece placement matches the supplied FEN. Chess960 castling, ambiguous or unsupported moves, and mismatched replays degrade to destination-only highlighting (§7.1). | DEP-1 | The required ES2015 output cannot contain BigInt syntax. A bounded first-party parser avoids a runtime compatibility dependency and retains safe per-game fallback behavior. |
 | A-3 | lichess is accessed **anonymously only**. Personal API tokens are deferred (§18). | API-3 | The public export provides `lastMoveAt`, `daysPerTurn`, `lastMove`, `lastFen` and SAN moves. That is sufficient for exact correspondence deadlines. |
 | A-4 | **v1 uses polling only; no streaming.** Streaming for live lichess games stays a best-effort future item, pending a documented incremental-XHR mechanism. | API-7, API-8 | §3.4. Correspondence games, the primary use case, change rarely. One-minute polling meets the need. |
 | A-5 | **Correspondence games are required. Live games are best effort.** Live lichess games are shown with polled data (3–60 s server delay) and a locally extrapolated clock. chess.com live games cannot be shown, because the public API does not list them. | API-1 | chess.com `/games` returns Daily games only. |
@@ -246,7 +246,9 @@ REQUIREMENTS.md.
 | A-21 | **Message screens are colored by severity.** Expected states (Loading, Setup Required, No Active Games) use the theme's neutral background. Warnings use yellow and errors use red (§8.9). | UI-3 | Color tells the user at a glance whether anything is wrong. |
 | A-22 | The **time bar and time ring color is a theme role of its own** for each urgency level, separate from the status text color. It defaults to the text color. | MS-4, SB-4 | Lets a theme use an accent bar (for example gold on green) without changing text legibility. |
 | A-23 | A **debug build variant** is provided, following PushTo Tool. It has debug symbols, full logging and its own UUID, so it installs alongside the release build. It is never published (§15.4). | — | Allows triage on a watch that also has the release app installed. |
-| A-24 | **Basic Chess960 support** is included for both sources, under the same inclusion rules as standard chess. Board, turn, clocks, ratings, recent moves, glance and reminders are fully supported. Last-move and check indicators are **best effort**: full when the API data or a validated chess.js replay provides them, destination square only when it does not, and omitted only when neither can determine them (§7.1, §7.2). Other variants remain deferred. | MS-6, MS-7, MS-8 | chess.js lacks Chess960 castling. Validating replays against the supplied position avoids a new dependency or custom castling logic while keeping indicators wherever they are reliable. |
+| A-24 | **Basic Chess960 support** is included for both sources, under the same inclusion rules as standard chess. Board, turn, clocks, ratings, recent moves, glance and reminders are fully supported. Last-move and check indicators are **best effort**: full when the API data or a validated SAN replay provides them, destination square only when it does not, and omitted only when neither can determine them (§7.1, §7.2). Other variants remain deferred. | MS-6, MS-7, MS-8 | Chess960 castling is not modeled by the bounded SAN parser. Validating other replays against the supplied position keeps indicators where reliable without adding a chess-library runtime dependency. |
+| A-25 | **Turn indicator.** Urgency colors (A-20) apply only on the user's turn; the opponent's turn uses the theme's neutral colors. Status text is bold on the user's turn and regular on the opponent's turn, and the time bar or ring runs from the opposite side (§8.7). | SB-1, SB-4 | Tells at a glance whose move it is on every display, including B&W displays, where colors are unavailable. |
+| A-26 | **Up-button quick launch starts at the last game.** When the app is quick-launched with Up (short or long press), the last game is selected so Up scrolls naturally toward the top. Normal launches and Select or Down shortcuts start at the first game. `launch_button()` is only available on emery, flint and gabbro, so other platforms always start at the first game. | UI-1 | Matches the direction of the button that opened the app. |
 
 ---
 
@@ -293,13 +295,8 @@ flowchart LR
 flowchart TB
   main["main.c<br/>init and deinit"]
   subgraph UI["ui"]
-    mw["main_window<br/>board, status bar, buttons, animation"]
-    bl["board_layer<br/>squares, sprites, highlights"]
-    sb["status_bar<br/>modes, time bar"]
-    ring["time_ring<br/>round only"]
-    msg["message_window<br/>loading, setup, warning, error"]
-    det["details_window<br/>chalk only"]
-    th["theme<br/>color roles, dither"]
+    mw["main_window.c<br/>single custom layer, buttons, animation"]
+    th["theme.c<br/>color roles and urgency"]
   end
   subgraph Core["core"]
     gm["game_model<br/>slots, order, selection"]
@@ -315,27 +312,13 @@ flowchart TB
   main --> gls
   comm --> gm
   comm --> st
-  mw --> bl
-  mw --> sb
-  mw --> ring
-  mw --> msg
-  mw --> det
+  comm --> mw
   mw --> gm
-  bl --> gm
-  sb --> gm
-  det --> gm
-  gls --> gm
-  bl --> th
-  sb --> th
-  ring --> th
-  msg --> th
-  sb --> tf
-  ring --> tf
-  det --> tf
+  mw --> st
+  mw --> th
+  mw --> tf
   mw --> l10n
-  msg --> l10n
-  sb --> l10n
-  det --> l10n
+  gls --> gm
 ```
 
 ### 5.3 PKJS module architecture
@@ -352,7 +335,6 @@ flowchart TB
   pos["position.js<br/>FEN to packed board, PGN replay"]
   proto["protocol.js<br/>diff, encode, send queue"]
   tl["timeline.js<br/>next expiring game, pin"]
-  vend["vendor/chess.js<br/>generated, ES2015"]
   idx --> cfg
   idx --> st
   idx --> cc
@@ -363,29 +345,28 @@ flowchart TB
   li --> net
   cc --> pos
   li --> pos
-  pos --> vend
   agg --> proto
   agg --> tl
   proto --> st
   tl --> st
 ```
 
-### 5.4 Source tree (planned)
+### 5.4 Source tree
 
 ```
-src/c/main.c                   Entry point, init/deinit, glance
-src/c/core/{game_model,comm,settings,time_format,l10n,glance}.{c,h}, log.h
-src/c/ui/{main_window,board_layer,status_bar,time_ring,message_window,details_window,theme}.{c,h}
-src/c/platform.h               Per-platform layout constants and feature flags
-src/pkjs/index.js              PKJS entry (enableMultiJS)
-src/pkjs/{config,store,net,aggregate,position,protocol,timeline,log}.js
+src/c/main.c                       Watch app entry point
+src/c/core/                        Game model, AppMessage, settings, time and logging
+src/c/ui/{main_window,theme}.c     Board, status, message and theme rendering
+src/c/ui/glance.c                  App Glance integration
+src/pkjs/index.js                  Phone component entry point
 src/pkjs/sources/{chesscom,lichess}.js
-src/pkjs/vendor/chess.js       Generated by tools/vendor-chessjs.sh (do not edit)
-resources/images/pieces_16.png, pieces_20.png, icon_*.png
-test/host/                     Native C unit tests
-test/pkjs/                     Node unit tests with recorded API fixtures
-test/emulator/                 Emulator tests and screenshot capture
-tools/vendor-chessjs.sh        esbuild lowering of chess.js
+src/pkjs/                          Configuration, storage, network, replay, protocol, timeline
+src/pkjs/{debug-entry,fixture-entry,fixtures}.js
+resources/images/                  Piece sheets and app icon
+resources/source/                  Source artwork
+test/host/                         Native C test harness
+test/pkjs/                         Node.js unit tests with synthetic API-like data
+.github/workflows/                 Build and release workflows
 ```
 
 The platform differences (layout, color, round, glance, capacity) are isolated in
@@ -424,7 +405,7 @@ sequenceDiagram
     P->>W: STATUS SETUP_REQUIRED
   else cache present
     P->>W: SETTINGS, GAME_UPSERT for each game, ORDER
-    W->>W: render first game
+    W->>W: render first game, or last game after an Up quick launch (A-26)
   end
   P->>A: refresh cycle, see 6.2
 ```
@@ -507,7 +488,7 @@ sequenceDiagram
     U->>U: bounce animation, plus truncation notice if truncated
   end
   User->>U: Select, short press
-  U->>U: next enabled status mode, or details window on chalk
+  U->>U: next enabled status mode, or details view on chalk
   User->>U: Select, long press of 700 ms
   U->>P: REFRESH_REQUEST
   U->>U: show Refreshing in the status bar
@@ -592,23 +573,24 @@ screen except Details.
 |---|---|---|
 | Active Daily games | `GET https://api.chess.com/pub/player/{u}/games` | `url`, `fen`, `pgn`, `turn`, `move_by`, `time_control`, `last_activity`, `white`, `black`, `rules` |
 | Recently ended | `GET …/pub/player/{u}/games/{YYYY}/{MM}` (also the previous month within 24 h of a month boundary) | `end_time`, `white.result`, `black.result`, `fen`, `pgn`, `time_class`, `rules` |
-| Ratings | `GET …/pub/player/{u}/stats` | `chess_daily.last.rating` or `chess960_daily.last.rating`, matching the game's rules (opponent: same call for the opponent, cached for 24 h) |
+| Ratings | `GET …/pub/player/{u}/stats` | `chess_daily.last.rating` or `chess960_daily.last.rating`, matching the game's rules and time class (opponent: same call for the opponent, cached in memory for 24 h). Used only when the game record has no ratings: active games list players as profile URLs without ratings, while archive records include them. |
 
 **Normalization.**
 - **Game id:** the trailing number of `url`.
 - **User color:** compare the `white`/`black` profile URL with the username, case-insensitively.
 - **Deadline:** `move_by` (Unix seconds). A value of 0 means vacation, i.e. no clock (A-16).
 - **Move period:** the seconds after the `/` in `time_control` (e.g. `1/259200` → 3 days).
-- **Last move and recent moves (standard chess):** load the PGN into chess.js and use
-  `history({verbose:true})` for the last move's from/to squares and the SAN list.
+- **Last move and recent moves (standard chess):** parse the PGN mainline with the bounded
+  first-party SAN replayer in `position.js`. It resolves the last move's from/to squares and
+  formatted SAN history, and checks that the replayed piece placement matches the supplied FEN.
 - **Replay failure:** if the PGN of one game cannot be replayed at runtime, that game is still
   shown from its `fen`, with only the destination square of the final SAN token highlighted.
   The failure is logged; other games are unaffected.
 - **Check:** the final SAN suffix (`+` / `#`), for standard chess and Chess960.
 - **Variants:** `rules == "chess"` and `rules == "chess960"` are accepted. Other variants are
   skipped and counted in a log line (R-9).
-- **Chess960 (A-24):** the board is always taken from the supplied `fen`. chess.js has no
-  Chess960 castling support, so its result is used only when it can be checked:
+- **Chess960 (A-24):** the board is always taken from the supplied `fen`. The SAN replayer does
+  not model Chess960 castling, so its result is used only when it can be checked:
   1. Replay the PGN from its `SetUp`/`FEN` headers. If the replay succeeds and its final piece
      placement equals the supplied `fen`, use the last move's from/to and the SAN list as for
      standard chess.
@@ -757,11 +739,16 @@ has the same color as the dark squares (A-20).
   2. last-move from/to highlight
   3. check highlight on the side-to-move's king
   4. piece sprites, centered within each square
-- **Drawing method.** A single `board_layer` update procedure draws the board from the model.
-  There are no per-square layers.
+- **Checked side.** FEN side-to-move is carried independently of the actionable user-turn
+  flag, which is false for ended games. Checkmate therefore still highlights the losing king.
+- **Drawing method.** The custom layer update procedure draws the board from the model along
+  with the status and message views. There are no per-square layers.
 - **Sprites.** Two sheets (§8.10), each 12 sprites in a row: white K Q R B N P, then black.
   - Each sprite is drawn with `gbitmap_create_as_sub_bitmap()`, created once per piece.
-  - Rendering uses `graphics_draw_bitmap_in_rect()` with `GCompOpSet`.
+  - Color rendering uses alpha-transparent sheets with `GCompOpSet`.
+  - B&W rendering first draws a silhouette mask with `GCompOpOr`, then the monochrome piece
+    with `GCompOpAnd`. A one-pixel white halo preserves contrast on dithered squares without
+    replacing the rectangular sprite background.
 
 ### 8.4 Color themes (MS-4)
 
@@ -818,23 +805,22 @@ data only, so adding a theme is one table row (§18).
 | Element | Treatment |
 |---|---|
 | Light square | White |
-| Dark square | 50 % checkerboard dither (ordered 2×2 pattern) |
-| Last move | The square is cleared to white (no dither), with thick (3 px) black corner brackets on the from and to squares |
-| Check | Dense (75 %) dither fill on the king square, framed, so the square reads as near-black |
+| Dark square | 50 % checkerboard dither |
+| Last move | Black corner brackets on the from and to squares; the square fill is unchanged |
+| Check | 50 % checkerboard dither over the king square, with a black frame |
 | White piece | White fill, black outline |
-| Time bar | 3 px solid black bar below the status text, shrinking from the right (no urgency colors) |
+| Time bar | 3 px solid black bar below the status text, shrinking from the right on the user's turn and from the left on the opponent's turn (A-25; no urgency colors) |
 
-Dither is drawn by tiling a pre-built 8×8 pattern bitmap with `graphics_draw_bitmap_in_rect()`,
-which avoids per-pixel framebuffer access in the redraw path.
+Dither is drawn directly as pixels in the custom layer; it is not backed by a pattern bitmap.
 
 ### 8.6 Status bar modes (SB-1, SB-5, SB-6)
 
 | # | Mode | Content | Background |
 |---|---|---|---|
 | 1 | Opponent + time (default, always enabled) | Opponent name left (truncated with "…"), time right | Urgency background with time bar (§8.7) |
-| 2 | Recent moves | Tail of the SAN list, as many as fit, prefixed with "…" when truncated, e.g. `…7.Bb3 d6 8.c3 O-O`. The last move is always shown. | Urgency background with time bar |
-| 3 | Clocks | Left: user's clock. Right: opponent's clock (A-14). | Left half white with black text; right half black with white text |
-| 4 | Ratings | User rating left, opponent rating right | As clocks |
+| 2 | Recent moves | Tail of the SAN list, grouped under one number per turn, e.g. `7. Bb3 d6 8. c3 O-O`. If the first visible move is Black's, use `7. ... d6 8. c3 O-O`. Right-aligned. Remove oldest moves to fit both the message limit and the rendered width; always retain the latest move, without a trailing ellipsis. | Urgency background with time bar |
+| 3 | Clocks | Left: user's clock. Right: opponent's clock (A-14). Each half uses the full time form when it fits, otherwise the short form (§8.7); derive the running clock from its deadline on each redraw. The waiting correspondence side shows the full move allowance; the waiting live side shows its last reported clock. Ended and no-clock games show `--`. | Left half white with black text; right half black with white text |
+| 4 | Ratings | User rating left, opponent rating right; a missing rating shows `N/A`, and the mode is skipped when neither rating is known | As clocks |
 | 5 | Game source (A-15) | `Chess.com · Daily 3d` / `Lichess · Correspondence 3d` | Urgency background, no time bar |
 
 - Select advances to the next enabled mode, wrapping around.
@@ -842,21 +828,23 @@ which avoids per-pixel framebuffer access in the redraw path.
   background (A-16), with no time bar or ring.
 - For Chess960 the game-source text adds `Chess960` before the time control. Recent moves
   always show the source SAN, even when the board highlight is reduced or absent (A-24).
-- On chalk, the details window shows modes 1–5 stacked: opponent, ratings, time, moves, source.
+- On chalk, a details view in the same custom layer shows opponent, ratings, time, moves and
+  source.
 
 ### 8.7 Time formatting and urgency colors (SB-2 … SB-4, SB-7, A-9, A-20)
 
-| Remaining (r) | Full form (emery, gabbro, round details) | Short form (144-px, chalk label, long names) |
+| Remaining (r) | Full form (preferred) | Short form (fallback) |
 |---|---|---|
 | r ≥ 1 d | `N Days` (`1 Day`) | `Nd` |
-| 1 h ≤ r < 1 d | `N Hours` (`1 Hour`) | `Nh` |
+| 1 h ≤ r < 1 d | `hh:mm` | `Nh` |
 | r < 1 h | `mm:ss` | `Nm`; under 1 min: `Ns` |
 | r ≤ 0 | `Expired` | `0s` |
 | No clock (A-16) | `No clock` | `—` |
 
 - Values are floored, so "2 Days" means at least two full days remain.
-- The short form is chosen when the full form plus the truncated name (minimum 6 characters)
-  does not fit (`graphics_text_layout_get_content_size()`).
+- Every time display on the watch (status bar, clock halves, round details) uses the full form
+  when it fits the available width (`graphics_text_layout_get_content_size()`) and otherwise the
+  short form. `mm:ss` and `hh:mm` share a shape; the per-second redraw identifies `mm:ss`.
 
 **Redraw cadence.** `tick_timer_service` subscribes with `MINUTE_UNIT`. It switches to
 `SECOND_UNIT` only while a seconds value is visible: the selected game's time is under 1 hour,
@@ -871,15 +859,17 @@ around the board) is filled with:
 | Red (`GColorRed`) | White | fraction ≤ 0.10, or (r ≤ 1 h and period > 1 h) |
 | Yellow (`GColorYellow`) | Black | fraction ≤ 0.25, or (r ≤ 1 d and period > 1 d) |
 | Theme dark-square color (§8.4) | White | Otherwise |
-| Theme neutral (§8.4) | Theme neutral text | Ended game or no clock (A-16) |
+| Theme neutral (§8.4) | Theme neutral text | Opponent's turn (A-25), ended game or no clock (A-16) |
+
+Status text is bold on the user's turn and regular otherwise (A-25).
 
 **Time bar (rectangular color displays).** A 3 px bar in the urgency `bar` color (A-22) is
-drawn under the status text, from the left, with a length equal to `fraction` of the status
-width. Nothing is drawn for the elapsed part.
+drawn under the status text, from the left on the user's turn and from the right on the
+opponent's turn (A-25), with a length equal to `fraction` of the status width. Nothing is drawn for the elapsed part.
 
 **Time ring (round displays, A-18).** The same fraction is drawn as a 4 px arc in the urgency
-`bar` color with `graphics_fill_radial()` (`GOvalScaleModeFitCircle`), clockwise from
-12 o'clock. There is no ring track.
+`bar` color with `graphics_fill_radial()` (`GOvalScaleModeFitCircle`) from 12 o'clock,
+clockwise on the user's turn and counter-clockwise on the opponent's turn (A-25). There is no ring track.
 
 **Clocks and ratings modes** draw their white and black halves (SB-1) over the urgency
 background, with no time bar.
@@ -898,8 +888,8 @@ period.
 | Back | Exit app | Return to main | Exit app |
 
 **Transitions.**
-- Game transitions use a 200 ms `PropertyAnimation` that offsets the board and status layers
-  vertically. The new game is drawn at the opposite edge and slides in, which matches the
+- Game transitions use a 200 ms `PropertyAnimation` that offsets the single custom drawing
+  layer vertically. The newly selected game slides in from the opposite edge, which matches the
   Pebble list idiom for Up and Down.
 - At either end of the list, a 6 px, 150 ms bounce (out and back) signals the end of content.
 - If games were truncated (A-13), reaching the end also shows the notice
@@ -909,12 +899,13 @@ period.
 
 | Screen | Trigger | Severity | Title | Body |
 |---|---|---|---|---|
-| Loading | Startup, before the first ORDER | Info | Loading… | Fetching games from {sources}. |
-| Setup Required | No username configured | Info | Setup Required | Open the Pebble app and enter a chess.com and/or lichess.org username in Chess Viewer settings. |
-| No Active Games | ORDER total = 0 | Info | No Active Games | No active or recently completed games were found. |
-| Phone Disconnected | `connection_service` reports no phone **and** no data | Warning | Phone Disconnected | Reconnect the phone to update games. |
-| Permission Required | Internet permission denied (§10.5) | Warning | Permission Required | Allow Internet access for Chess Viewer in the Pebble app. |
-| Connection Error | Source error **and** no data | Error | Connection Error | Unable to reach {source}. Retrying in {n} min. |
+| Loading | Startup, before game data arrives | Info | Loading | Fetching games… |
+| Setup Required | No username configured | Info | Setup Required | Open settings in the Pebble app. |
+| No Games | The watch has no games to display | Info | No Games | Shown in the status area, not as a full-screen message. |
+| Phone Disconnected | `connection_service` reports no phone and no games are available | Warning | Phone Disconnected | Reconnect the phone to update games. |
+| Source Error | A configured source fails and no games are available | Error | Connection Error | Retrying… |
+| Source Error with cached games | A configured source fails while games remain available | Notice | Source unavailable | Brief notice; the cached game remains visible. |
+| Permission Required | Reserved status code; PKJS cannot currently identify permission denial | Warning | Permission Required | Not currently emitted by the phone component (§10.5). |
 
 **Severity colors (A-21).** The whole message window is filled with the theme role for its
 severity (§8.4):
@@ -925,17 +916,18 @@ severity (§8.4):
 
 On B&W displays all message screens are white with black text.
 
-If data is present, errors do not replace the board. A 2 s status-bar notice
-(e.g. "lichess.org unavailable") is shown instead, in the same severity colors, and the cached
-game stays visible.
+If data is present, source errors do not replace the board. A 2 s notice is shown over the
+current urgency background, and the cached game stays visible.
 
 ### 8.10 Artwork (ART-1 … ART-4)
 
 - **Pieces.** Cburnett SVG (A-11), rasterized at 16 px and 20 px and quantized to three
-  colors, then hand-pixel-tuned (king cross, queen crown and knight eye at 16 px).
-  - Stored as `pieces_16.png` (192×16, 2-bit) and `pieces_20.png` (240×20, 2-bit).
-  - The 16 px sheet is built for every platform. The 20 px sheet is included only for emery
-    and gabbro (`targetPlatforms` resource filter).
+  opaque colors plus a transparent palette entry.
+  - Color sheets are `pieces_16.png` (192×16, 2-bit) and `pieces_20.png` (240×20, 2-bit).
+    The 20 px sheet is included only for emery and gabbro.
+  - B&W platforms use `pieces_16_mono.png` and `pieces_16_mask.png` (192×16, 1-bit each).
+  - `tools/render-pieces.py` regenerates these assets from the source SVGs using ImageMagick
+    and Pillow. Normal builds use the checked-in PNGs and require neither tool.
 - **App icon and glance icon.** A new knight-head icon following the Pebble iconography style
   guide: 2 px strokes, flat fills, 25×25 menu icon and 25×25 glance icon. SVG sources and
   full-resolution PNGs are kept in `resources/source/` for publishing.
@@ -985,6 +977,8 @@ details layout (shown for comparison only):
 In `deinit()`, `app_glance_reload()` writes up to eight slices, one for each of the soonest
 user-turn deadlines. Each slice is valid until its game's deadline (`expiration_time`), so the
 launcher advances to the next game automatically when one expires.
+The glance is also refreshed after an ORDER message; the exit refresh captures deadline or
+turn changes even when game membership and order have not changed.
 - **Subtitle:** `{opponent}: {time_until(deadline)|format(…)}`, rendered by the system
   template engine so the countdown stays live without the app running.
 - **After the last slice expires,** or when no user-turn game has a future deadline, no slice
@@ -1021,17 +1015,22 @@ Not compiled on aplite (`PBL_PLATFORM_APLITE`), where the system shows the defau
 
 | Section | Control | Key | Default | Sent to watch |
 |---|---|---|---|---|
-| Accounts | chess.com username (input) | `CC_USER` | empty | No |
-| | lichess.org username (input) | `LI_USER` | empty | No |
+| Accounts | Chess.com username (input) | `CC_USER` | empty | No |
+| | Lichess username (input) | `LI_USER` | empty | No |
 | Display | Theme (select: Tournament, Wood, Black & White, XBoard; color platforms only) | `THEME` | Tournament | Yes |
 | | Status bar screens (checkbox group: Recent moves, Clocks, Ratings, Game source) | `STATUS_MODES[]` | all on | Yes (bitmask) |
 | Timeline | Show timeline pin (toggle) | `PIN_ENABLE` | on | No |
 | | Reminders (checkbox group: 1 day, 1 hour, 10 minutes) | `REMINDERS[]` | all on | No |
-| About | Version, license, credits text (§14), links to CREDITS.md and API terms | — | — | — |
+| About | Version and application license | — | — | — |
+| Credits | Artwork, libraries and data sources, with headings and bulleted attribution (§14) | — | — | — |
+| Save | Submit button | — | — | — |
 
-- Clay is loaded with `enableMultiJS`, using `src/pkjs/config.js`.
-- Username fields carry the labels "chess.com username" and "lichess.org username", in
+- Clay is loaded with `enableMultiJS`, using `src/pkjs/config.json`.
+- Username fields carry the labels "Chess.com username" and "Lichess username", in
   service terminology (L10N-2).
+- Save submits the form and closes the configuration page.
+- Reminder controls are hidden while the timeline pin is disabled. Their selections are
+  retained when toggling the pin off and on, including after saving and reopening settings.
 - Clay stores settings in phone `localStorage`. PKJS forwards only the watch-relevant keys,
   in a SETTINGS message.
 
@@ -1047,7 +1046,7 @@ All keys are declared in `package.json` → `messageKeys`.
 | `GAME_ID` | P→W | uint32 | FNV-1a hash of `source:id` |
 | `BOARD` | P→W | byte[32] | Packed board (§8.3) |
 | `LAST_SQ` | P→W | byte[2] | from, to (0–63, 255 = none) |
-| `FLAGS` | P→W | uint16 | bit0 user white, bit1 user to move, bit2 ended, bit3 check, bit4 live, bit5 no clock, bit6 Chess960, bits8–9 source |
+| `FLAGS` | P→W | uint16 | bit0 user white, bit1 user to move, bit2 ended, bit3 check, bit4 live, bit5 no clock, bit6 Chess960, bit7 FEN side-to-move is white, bits8–9 source |
 | `DEADLINE` | P→W | int32 | Unix seconds (0 = none) |
 | `PERIOD` | P→W | int32 | Seconds (urgency 100 % reference) |
 | `CLOCKS` | P→W | int32[2] | User and opponent remaining seconds at send time (live) or allowance (A-14) |
@@ -1061,7 +1060,7 @@ All keys are declared in `package.json` → `messageKeys`.
 | `TOTAL` | P→W | uint16 | Untruncated game count |
 | `THEME` | P→W | uint8 | Theme index |
 | `STATUS_MODES` | P→W | uint8 | Bitmask of enabled modes 2–5 |
-| `STATUS` | P→W | uint8 | Status code (setup, error, permission, refreshing done) |
+| `STATUS` | P→W | uint8 | 1 setup; 2 source error; 3 reserved permission; 4 refreshing; 5 forced-refresh error |
 | `SOURCE` | P→W | uint8 | Source the status refers to |
 
 | `MSG` | Name | Direction | Keys |
@@ -1106,23 +1105,24 @@ phone connects.
 ```json
 "pebble": {
   "usesPermissions": [
-    { "name": "Internet", "parameters": { "domains": ["api.chess.com", "lichess.org"] },
-      "reason": "Download your ongoing chess games from chess.com and lichess.org.", "required": true },
+    { "name": "Internet", "parameters": { "domains": ["api.chess.com"] },
+      "reason": "Download your public games and ratings from Chess.com.", "required": true },
+    { "name": "Internet", "parameters": { "domains": ["lichess.org"] },
+      "reason": "Download your public games and ratings from Lichess.", "required": true },
     { "name": "Timeline",
       "reason": "Remind you when your next move is due.", "required": false }
   ]
 }
 ```
 
-- **Startup check.** PKJS checks `Pebble.permissions.query()` for `Internet/api.chess.com` and
-  `Internet/lichess.org`.
-- **Internet denied for a source:** that source is skipped and the watch receives
-  `STATUS {PERMISSION, source}`. If every configured source is denied, "Permission Required"
-  is shown.
-- **Timeline denied:** pin synchronization is disabled, and the settings page shows a note under
-  the Timeline section.
-- **Denied XHR at run time** (`PERMISSION_DENIED`) is handled the same way.
-- **Testing:** `pebble emu-permission`.
+- The manifest declares a separate Internet permission entry and service-specific reason for
+  each source, plus optional Timeline permission.
+- The PebbleKit JS API does not expose a supported permission-query method. XHR failures do
+  not reliably distinguish a denied permission from a network failure, so PKJS cannot skip a
+  denied source or send the permission-specific status. The watch retains a handler for that
+  reserved status, but it is not currently emitted.
+- Timeline pin API failures are logged and retried on a later synchronization; the settings
+  page does not currently display a permission-specific note.
 - **Clay assets:** they cannot be fetched from undeclared domains, so all are bundled.
 
 ---
@@ -1133,15 +1133,16 @@ phone connects.
 
 | Area | API | Use |
 |---|---|---|
-| Windows and layers | `window_create`, `window_stack_push`, `layer_create`, `layer_set_update_proc`, `layer_mark_dirty` | Main, message and details windows. Custom board, status and ring layers. |
+| Windows and layers | `window_create`, `window_stack_push`, `layer_create`, `layer_set_update_proc`, `layer_mark_dirty` | Main window and its single custom drawing layer |
 | Graphics | `graphics_fill_rect`, `graphics_draw_bitmap_in_rect`, `graphics_context_set_compositing_mode(GCompOpSet)`, `graphics_fill_radial`, `graphics_draw_text`, `graphics_text_layout_get_content_size` | Board, sprites, ring, text fitting |
 | Bitmaps | `gbitmap_create_with_resource`, `gbitmap_create_as_sub_bitmap`, `gbitmap_get_palette`, `gbitmap_set_palette` | Sprite sheet, palette themes |
 | Fonts | `fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD / 24_BOLD / 14_BOLD)` | Status bar and messages |
-| Animation | `property_animation_create_bounds_origin`, `animation_sequence_create`, `animation_schedule` | Slide and bounce |
+| Animation | `property_animation_create_layer_frame`, `animation_sequence_create`, `animation_schedule` | Slide and bounce |
 | Input | `window_set_click_config_provider`, `window_single_click_subscribe`, `window_long_click_subscribe` | NAV-1 |
 | Time | `tick_timer_service_subscribe(MINUTE_UNIT / SECOND_UNIT)`, `time()` | Countdown cadence |
 | Messaging | `app_message_open`, `app_message_register_inbox_received`, `app_message_outbox_begin/send`, `dict_find`, `app_message_inbox_size_maximum` | Protocol |
 | Connectivity | `connection_service_subscribe` | Phone Disconnected |
+| Haptics | `vibes_short_pulse` | Failed forced refresh |
 | Storage | `persist_read_int`, `persist_write_int`, `persist_exists` | §10.4 |
 | Glance | `app_glance_reload`, `app_glance_add_slice` | §9.1 |
 | Platform | `PBL_IF_ROUND_ELSE`, `PBL_IF_COLOR_ELSE`, `layer_get_unobstructed_bounds` | Layout |
@@ -1157,10 +1158,8 @@ phone connects.
 | `XMLHttpRequest` (`open`, `setRequestHeader`, `onload`, `onerror`, `timeout`, `abort`) | API access |
 | `localStorage` | Settings, game cache, last pin target |
 | `Pebble.insertTimelinePin`, `Pebble.deleteTimelinePin` | §9.2 |
-| `Pebble.permissions.query` | §10.5 |
 | `Pebble.getActiveWatchInfo` | Platform for settings (theme hidden on B&W) |
 | Clay: `new Clay(config, customFn, {autoHandleEvents:false})`, `clay.generateUrl`, `clay.getSettings` | Settings |
-| chess.js: `new Chess()`, `loadPgn`, `history({verbose:true})`, `fen` | chess.com last move and Chess960 replay validation |
 
 ### 11.3 Internal watch interfaces
 
@@ -1190,9 +1189,9 @@ void        game_model_select(uint16_t index);
 void        game_model_set_observer(GameModelObserver cb);
 
 // core/time_format.h
-typedef enum { TF_FULL, TF_SHORT } TimeFormStyle;
-void      time_format_remaining(int32_t seconds, TimeFormStyle style, char *buf, size_t len);
-bool      time_format_shows_seconds(int32_t seconds, TimeFormStyle style);
+typedef enum { TIME_FORMAT_FULL, TIME_FORMAT_SHORT } TimeFormatStyle;
+void      time_format_remaining(int32_t seconds, TimeFormatStyle style, char *buf, size_t len);
+bool      time_format_shows_seconds(int32_t seconds, TimeFormatStyle style);
 Urgency   time_format_urgency(int32_t remaining, int32_t period);     // OK/WARN/ALERT -> Theme.urgency_*
 ```
 
@@ -1202,25 +1201,22 @@ Urgency   time_format_urgency(int32_t remaining, int32_t period);     // OK/WARN
 
 ### 12.1 Watch RAM (code + data + heap)
 
-The estimates are based on the mock-up prototype's measured code size (about 4.5 KB) and on
-PushTo Tool modules of similar scope. Measured numbers replace them at the first
-implementation milestone (R-5).
+Release-mode figures from Pebble SDK 4.44 `memory_usage_report`:
 
-| Item | aplite | basalt / chalk / diorite / flint | emery / gabbro |
-|---|---|---|---|
-| Code and read-only data (est.) | 14 KB | 15 KB (incl. glance) | 15 KB |
-| Static data, stack, SDK app overhead | 2.5 KB | 2.5 KB | 2.5 KB |
-| Windows, layers, animations | 0.8 KB | 1.0 KB | 1.0 KB |
-| Sprite sheets (16 px 2-bit: 0.8 KB; 20 px: 1.2 KB) + sub-bitmaps | 1.0 KB | 1.0 KB | 2.4 KB |
-| Dither pattern bitmap | 0.1 KB | 0.1 KB (B&W only) | — |
-| AppMessage inbox / outbox | 0.5 / 0.06 KB | 1.0 / 0.06 KB | 1.0 / 0.06 KB |
-| Reserve kept free for the system and fragmentation | 2 KB | 4 KB | 8 KB |
-| **Remaining for game slots** | **≈ 3.0 KB** | **≈ 39 KB** | **≈ 98 KB** |
-| Slots (164 B each, limited by `PLATFORM_CAP`) | **16** | **64** | **128** |
+| Platform | Reported RAM footprint | Reported free heap |
+|---|---:|---:|
+| aplite | 11,331 B | 13,245 B |
+| basalt | 12,430 B | 53,106 B |
+| chalk | 13,115 B | 52,421 B |
+| diorite | 13,022 B | 52,514 B |
+| emery | 12,654 B | 118,418 B |
+| flint | 13,130 B | 52,406 B |
+| gabbro | 13,491 B | 117,581 B |
 
 **Capacity rule.** `capacity = min(PLATFORM_CAP, (heap_bytes_free() − RESERVE) / sizeof(Game))`,
-evaluated once in `init()`. The slot array is allocated in a single `malloc`.
-- Per-platform constants: `PLATFORM_CAP` = 16 / 64 / 128; `RESERVE` = 2 / 4 / 8 KB.
+evaluated once in `game_model_init()`. The slot array is allocated in a single `calloc`.
+- `sizeof(Game)` is 164 B. Per-platform constants: `PLATFORM_CAP` = 16 / 64 / 128;
+  `RESERVE` = 2 / 4 / 8 KB.
 - The cap bounds the `ORDER` message size and the cost of sorting and diffing.
 - Expected real counts are 1–30 games. The cap is a safety bound, not a typical value.
 
@@ -1244,32 +1240,36 @@ About 16 B in four keys (§10.4), well within the 4 KB minimum.
 
 ### 12.4 Resource pack
 
-| Resource | Platforms | Size (pbpack) |
-|---|---|---|
-| `pieces_16.png` (2-bit, 192×16) | all | ≈ 0.9 KB |
-| `pieces_20.png` (2-bit, 240×20) | emery, gabbro | ≈ 1.3 KB |
-| Menu icon 25×25 | all | ≈ 0.4 KB |
-| Glance icon 25×25 | all except aplite | ≈ 0.4 KB |
-| **Total** | | **< 4 KB** (limits: 96 KB aplite, 256 KB others) |
+Measured `app_resources.pbpack` sizes from the release build:
+
+| Platforms | Size |
+|---|---:|
+| aplite | 5,014 B |
+| basalt, chalk | 5,071 B |
+| diorite, flint | 5,036 B |
+| emery, gabbro | 6,287 B |
+
+These are well within the resource-pack limits (96 KB aplite, 256 KB elsewhere).
 
 ### 12.5 Phone side
 
 | Item | Size |
 |---|---|
-| PKJS bundle (app ≈ 25 KB + Clay ≈ 75 KB + chess.js ES2015 ≈ 110 KB) | ≈ 210 KB in the `.pbw` |
+| PKJS bundle (application, Clay and first-party SAN replay) | 366,780 B in the current production build |
 | localStorage (settings, cache of ≤ 128 normalized games ≈ 1 KB each, pin target) | ≤ 130 KB, typically < 30 KB |
 
 Chess960 adds no dependency, resource or slot field; its flag uses a spare `FLAGS` bit. Watch
-RAM and AppMessage budgets are unchanged. The phone-side additions (replay validation, PGN
-mainline extraction and castling-square mapping) are small.
+RAM and AppMessage budgets are unchanged. The bounded phone-side parser avoids the larger
+chess.js bundle; its final size is recorded from the production build.
 
 ### 12.6 CPU and redraw
 
 - A full board redraw is 64 rectangle fills, up to 32 bitmap draws and 0–3 highlight shapes,
   estimated at about 3 ms. It is to be measured on flint, the slowest required B&W target.
-- The minute tick redraws only the status bar layer (and ring). The board layer is redrawn only
-  on game change, data change or theme change.
-- The second tick, when active, redraws only the status bar text and time bar or ring.
+- The minute tick marks the single custom drawing layer dirty, so the board and status area
+  are redrawn together.
+- The second tick, when active, also redraws the full custom layer, including the status text
+  and time bar or ring.
 
 ### 12.7 Power
 
@@ -1322,10 +1322,9 @@ Responses are small (chess.com `/games` ≈ 2 KB per game; lichess NDJSON ≈ 1 
 |---|---|---|---|---|
 | Pebble SDK | 4.44 (manifest v2) | Apache-2.0 / Pebble SDK license | Build | Watch OS interface, PKJS runtime |
 | pebble-tool | 5.x | MIT | Build/test | Build, emulator, screenshots |
-| `@rebble/clay` | ^1.1.0 | MIT | PKJS | Settings page |
-| chess.js | 1.4.x, lowered to ES2015 | BSD-2-Clause | PKJS (vendored, generated) | PGN replay for chess.com last move |
-| esbuild | pinned | MIT | Dev only (`tools/vendor-chessjs.sh`) | ES2015 lowering |
-| Node.js | ≥ 18 | MIT | Dev/CI only | PKJS unit tests, vendor script |
+| `@rebble/clay` | 1.1.0 | MIT | PKJS | Settings page |
+| First-party SAN replayer | — | Project license | PKJS (`position.js`) | PGN mainline replay and last-move extraction |
+| Node.js | ≥ 18 | MIT | Dev/CI only | PKJS unit tests |
 
 Farewell To King is not a dependency (A-1).
 
@@ -1340,11 +1339,11 @@ Farewell To King is not a dependency (A-1).
 
 ### 14.3 Build integration
 
-- `chess.js` is fetched from npm only by `tools/vendor-chessjs.sh`. The script runs
-  `npx esbuild --bundle --format=cjs --target=es2015` and writes
-  `src/pkjs/vendor/chess.js` with a header comment naming the upstream version and license.
-- `pebble build` therefore needs no Node toolchain.
-- CI runs the script and fails if the output differs from the committed file.
+- The SAN replayer is project source in `src/pkjs/position.js`; it introduces no runtime
+  dependency or generated vendor artifact.
+- `pebble build` resolves `@rebble/clay` from the npm manifest and bundles the PKJS entry point.
+  Node.js and npm are therefore required for a clean build.
+- CI runs the PKJS tests and builds the app for every supported platform.
 - `@rebble/clay` is declared in `package.json` `dependencies` and resolved by the standard
   `pebble build` npm step.
 
@@ -1356,17 +1355,17 @@ Farewell To King is not a dependency (A-1).
 
 | Level | Tooling | Scope |
 |---|---|---|
-| Host unit (C) | gcc + a small assert harness under `test/host/`, built against stub `pebble.h` | `time_format`, urgency thresholds (A-9), board unpack and orientation, `game_model` order/selection preservation, l10n lookup |
-| PKJS unit | Node test runner on recorded JSON/NDJSON fixtures | Source normalizers, PGN last move, deadline math, aggregation/sort/cap, protocol diff, timeline target, polling policy |
-| Emulator sanity | pebble-tool on emery, gabbro, flint, chalk; data injected through PKJS fixture mode | Launch, all message screens, navigation, status modes, end bounce, screenshot comparison |
-| Emulator comprehensive | All seven platforms | Sanity set plus themes, truncation notice, permission denial (`pebble emu-permission`), glance and timeline (`pebble insert-pin` / inspection) |
+| Host unit (C) | `npm run test:host`; gcc assert harness with a Pebble API stub | `time_format`, urgency thresholds (A-9), `game_model` order/selection, l10n |
+| PKJS unit | `npm test`; Node test runner | Source normalizers with synthetic API-like data, SAN replay, aggregation/sort/cap, protocol encoding, timeline selection and reminders |
+| Emulator sanity | pebble-tool on emery, gabbro, flint, chalk; fixture build | Launch, sample boards, navigation, status modes, logs and screenshots |
+| Emulator comprehensive | All seven platforms | Sanity set plus themes, truncation notice, glance and timeline inspection; permission-denial detection is unavailable (§10.5) |
 
-Fixture mode is a build-time flag (`CHESSVIEWER_FIXTURES`) that replaces `net.js` with
-recorded responses. It is never enabled in release builds.
+Fixture mode is built with `pebble build -- --mode=fixtures` (or
+`npm run build:fixtures`). It uses fixed local sample games and does not issue API
+requests. It has a separate test UUID and is never enabled in release builds.
 
-**Chess960 fixtures** from both sources cover shuffled starting positions, both
-orientations, positions before and after each castling side (including a king or rook already
-on its final square), and active and ended games. They verify that:
+**Chess960 tests** cover SAN replay fallback and lichess king-to-rook castling conversion. They
+verify that:
 - the board always comes from the supplied position;
 - a validated replay gives full from/to, and a failed or mismatched replay gives the
   destination only (the king's g- or c-file square for castling);
@@ -1382,7 +1381,8 @@ The emulator fixture set includes one Chess960 board; no separate layout is need
 ### 15.2 Manual and field verification
 
 - Repeat the live API freshness check (R-1, §7.1) before release, for chess.com and lichess.
-- Real-phone check of the ES2015 chess.js bundle on current Android and iOS Pebble apps (R-3).
+- Real-phone check of the SAN replay and app behavior with chess.com and lichess games on current
+  Android and iOS Pebble apps (R-3).
 - Readability of the 16 px pieces on hardware.
 
 ### 15.3 GitHub workflows (INF-1 … INF-4)
@@ -1391,10 +1391,11 @@ Adapted from PushTo Tool:
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `build.yml` | pull request, push | build (all platforms) → host-tests + pkjs-tests + vendor check → sanity-emulator. Gates PR merge. |
-| `release.yml` | tag `v*` | build → all tests → comprehensive-emulator → store-screenshots (all platforms, static fixture set) → release artifacts (`.pbw`, screenshots) → publish |
+| `build.yml` | pull request, push | Host and PKJS tests, then build all platforms; upload the `.pbw` artifact. |
+| `release.yml` | tag `v*` | Host and PKJS tests, build all platforms, then publish the `.pbw` and required license notices. |
 
-The setup action installs `pebble-tool` (pinned) and SDK 4.44, as PushTo Tool does.
+Both workflows pin Node.js, `pebble-tool` 5.3.0 and Pebble SDK 4.44. Emulator checks remain
+manual because the hosted build workflow does not provision the QEMU emulator.
 
 ### 15.4 Build variants (A-23)
 
@@ -1402,25 +1403,28 @@ The setup action installs `pebble-tool` (pinned) and SDK 4.44, as PushTo Tool do
 
 ```bash
 pebble build                    # release
-pebble build -- --mode=debug    # debug
+pebble build -- --mode=debug    # debug; npm run build:debug is the wrapper
 ```
 
-| Aspect | Release | Debug |
+| Aspect | Release | Debug / fixtures |
 |---|---|---|
-| UUID | Release UUID from `package.json` | A separate, fixed debug UUID set in `wscript` |
-| Display, short and long names | `Chess Viewer` | `Chess Viewer Debug` |
-| Compiler define | none | `CHESSVIEWER_DEBUG=1` |
+| UUID | Release UUID from `package.json` | Shared separate test UUID set in `wscript` |
+| Display name | `Chess Viewer` | `Chess Viewer Debug` / `Chess Viewer Fixtures` |
+| Compiler define | none | `CHESSVIEWER_DEBUG=1`; fixtures also set `CHESSVIEWER_FIXTURES=1` |
 | Optimization and symbols | SDK default (`-Os`), symbols stripped from the `.pbw` | `-Og -g`. The ELF in `build/` keeps full symbols for `pebble gdb` and crash-address lookup. |
 | Watch logging (`CV_LOG` macro in `core/log.h`) | Errors only | All levels |
-| Phone logging (`log.js`) | Errors only | All levels. The mode is passed to PKJS as a generated build constant. |
+| Phone logging (`log.js`) | Errors only | All levels; debug and fixture entry points enable it before loading the app |
+| Fixture data | None; live APIs only | Fixed sample games; fixture mode makes no API requests |
 | Distribution | Published | Local use only, never published |
 
-Both variants write `build/<project>.pbw`. CI and publishing (§15.3) use the release
-variant only.
+The release build writes `build/pebble-chess-viewer.pbw`; the debug build writes
+`build/chess-viewer-debug.pbw`; fixture mode writes `build/chess-viewer-fixtures.pbw`. CI and
+publishing (§15.3) use the release variant only. Build debug with `npm run build:debug`, and
+fixture mode with `npm run build:fixtures`.
 
 ### 15.5 Documentation
 
-- `README.md`: user overview, setup (usernames, permissions), button guide, privacy note.
+- `README.md`: user overview, setup and permissions, button guide, privacy note.
 - `DESIGN.md`: this document, maintained as an as-built record.
 - `CREDITS.md` and `LICENSES/`: attribution.
 - `AGENTS.md`: build, test and emulator commands, extended with the test and vendor commands.
@@ -1433,10 +1437,10 @@ variant only.
 |---|---|---|---|---|
 | R-1 | chess.com PubAPI data is cached server-side ("refresh at most every 12/24 h"), so moves appear late | Low | **High** for chess.com users | Measured (§7.1): game endpoints are cached for 5 s, and a new move appeared within 8 s. Rechecked before release (§15.2) in case caching changes. |
 | R-2 | lichess delays ongoing-game export data (3–60 s), and live clocks drift | High | Low (live is best effort, A-5) | Show live clocks as approximate. Rely on correspondence for primary use. |
-| R-3 | Phone JS engine incompatibility with the lowered chess.js | Low | Medium (chess.com last-move highlight) | Real-phone test before release (O-4). If it fails, chess.js is replaced at implementation time (A-2). |
+| R-3 | SAN replay edge cases can reduce or misidentify move indicators | Medium | Medium (last-move highlight and recent-move display) | Require unambiguous SAN candidates, king-safety checks, and a final FEN piece-placement match before using the origin square; otherwise show destination only. Cover standard, custom-FEN, and Chess960 cases with fixtures and real-phone tests (O-4). |
 | R-4 | chess.com/lichess change or rate-limit the public APIs, or Cloudflare challenges phone XHR | Low–Medium | High | Serial requests, conditional GET, backoff, clear error screens. The source adapters are isolated. |
-| R-5 | aplite footprint exceeds 24 KB | Medium | Low (limited platform) | Measure at the first milestone. Reduce the aplite cap or features. Drop aplite (A-6). |
-| R-6 | 16 px pieces illegible on B&W, especially on dithered dark squares | Medium | Medium | Hand-tuned sprites, white halo, hardware review. Piece set can be swapped (A-11). |
+| R-5 | aplite footprint exceeds 24 KB | Low | Low (limited platform) | Measured at 11,331 B in the release build; retain the 16-game cap and 2 KB heap reserve. |
+| R-6 | 16 px pieces illegible on B&W, especially on dithered dark squares | Medium | Medium | High-contrast sprites, white halo, hardware review. Piece set can be swapped (A-11). |
 | R-7 | On round displays the board corners clip the bezel and cover the time ring | Low | Low | Corners lose at most about 1 px; the ring stays readable on all four sides. Confirm on hardware (O-8). |
 | R-8 | Timeline pin stale after the app closes; reminder for a game already moved on another device | High | Low | Inherent (A-8). The pin body shows the time of the last refresh (§9.2). The pin is replaced at the next launch. |
 | R-9 | Chess960 replay or castling notation produces incorrect indicators | Low | Low | The board always comes from the supplied FEN. A replay is used only when its result matches that FEN; otherwise the highlight degrades to the destination square (A-24). Castling fixtures (§15.1). Other variants are filtered out. |
@@ -1446,21 +1450,22 @@ variant only.
 
 ## 17. Open Items
 
-These are not decision requests. They are verification tasks to be closed during
-implementation and recorded in this document.
+These are remaining external, firmware and hardware verification tasks. Implementation-stage
+items have been updated to reflect the delivered behavior.
 
 | ID | Item | Closes |
 |---|---|---|
 | O-1 | **Closed.** chess.com `/games` freshness after a move measured at 8 s (target: < 2 min), §7.1 | R-1 |
 | O-2 | Confirm the lichess export delay for correspondence games, and whether `ongoing=true` includes all correspondence games for large accounts | R-2 |
 | O-3 | Confirm whether `XMLHttpRequest.setRequestHeader('User-Agent', …)` is honored by the Android and iOS Pebble apps. If not, use the `X-Requested-With` / app identifier convention documented by the APIs. | API-6 |
-| O-4 | Verify the chess.js ES2015 bundle on both mobile platforms | R-3 |
-| O-5 | Measure aplite RAM and set its final slot cap | R-5 |
+| O-4 | Verify SAN replay behavior with representative PGNs on both mobile platforms | R-3 |
+| O-5 | **Closed.** Release memory measured for all seven targets; aplite slot cap is 16 games (§12.4) | R-5 |
 | O-6 | Confirm `system://images/ALARM_CLOCK` renders as expected on current firmware | GL-5 |
-| O-7 | Confirm the template syntax for `time_until` in App Glance subtitles on current firmware, and the 8-slice limit | GL-1 |
+| O-7 | **Closed.** App Glance template syntax and slice limit build and run in the emulator | GL-1 |
 | O-8 | Confirm on hardware that the gabbro board corners and the 4 px ring read cleanly, and that the yellow and red backgrounds keep the red check square distinct | A-12, A-18, A-20 |
 | O-9 | Check that chess.com brand guidelines permit naming the service in the store listing and settings page | BAS-3 |
 | O-10 | Tune the theme role colors (neutral, warning, error, bar) on hardware | A-16, A-21, A-22 |
+| O-11 | Recheck future PebbleKit JS support for permission-denial signals; the current SDK cannot distinguish permission denial from network failure (§10.5) | INF-6 |
 
 ---
 

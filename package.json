@@ -1,10 +1,23 @@
 {
   "name": "chess-viewer",
-  "author": "MakeAwesomeHappen",
-  "version": "0.0.1",
+  "author": "Sandor Laboratories",
+  "version": "0.1.0",
   "keywords": ["pebble-app"],
   "private": true,
-  "dependencies": {},
+  "license": "MIT",
+  "scripts": {
+    "build:debug": "bash tools/build-debug.sh",
+    "build:fixtures": "pebble build -- --mode=fixtures",
+    "test:host": "bash test/host/run.sh",
+    "test": "node --test test/pkjs/*.test.js",
+    "test:all": "npm run test:host && npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@rebble/clay": "1.1.0"
+  },
   "pebble": {
     "displayName": "Chess Viewer",
     "uuid": "3bb008ee-92ad-46e0-96d4-4777bd7b2b9d",
@@ -23,10 +36,111 @@
       "watchface": false
     },
     "messageKeys": [
-      "dummy"
+      "MSG",
+      "PROTO",
+      "CAPACITY",
+      "GAME_ID",
+      "BOARD",
+      "LAST_SQ",
+      "FLAGS",
+      "DEADLINE",
+      "PERIOD",
+      "CLOCKS",
+      "RATINGS",
+      "OPPONENT",
+      "MOVES",
+      "RESULT",
+      "TC_LABEL",
+      "END_TIME",
+      "ORDER",
+      "TOTAL",
+      "THEME",
+      "STATUS_MODES",
+      "STATUS",
+      "SOURCE",
+      "CC_USER",
+      "LI_USER",
+      "MODE_MOVES",
+      "MODE_CLOCKS",
+      "MODE_RATINGS",
+      "MODE_SOURCE",
+      "PIN_ENABLE",
+      "REMIND_1D",
+      "REMIND_1H",
+      "REMIND_10M"
+    ],
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.chess.com"
+          ]
+        },
+        "reason": "Download your public games and ratings from Chess.com.",
+        "required": true
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "lichess.org"
+          ]
+        },
+        "reason": "Download your public games and ratings from Lichess.",
+        "required": true
+      },
+      {
+        "name": "Timeline",
+        "reason": "Remind you when your next move is due.",
+        "required": false
+      }
     ],
     "resources": {
-      "media": []
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "PIECES_16",
+          "file": "images/pieces_16.png",
+          "memoryFormat": "2BitPalette",
+          "spaceOptimization": "memory",
+          "targetPlatforms": ["basalt", "chalk", "emery", "gabbro"]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_16_MONO",
+          "file": "images/pieces_16_mono.png",
+          "memoryFormat": "1Bit",
+          "spaceOptimization": "memory",
+          "targetPlatforms": ["aplite", "diorite", "flint"]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_16_MASK",
+          "file": "images/pieces_16_mask.png",
+          "memoryFormat": "1Bit",
+          "spaceOptimization": "memory",
+          "targetPlatforms": ["aplite", "diorite", "flint"]
+        },
+        {
+          "type": "bitmap",
+          "name": "PIECES_20",
+          "file": "images/pieces_20.png",
+          "memoryFormat": "2BitPalette",
+          "spaceOptimization": "memory",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "APP_ICON",
+          "file": "images/app-icon.png",
+          "menuIcon": true,
+          "memoryFormat": "Smallest"
+        }
+      ]
     }
   }
 }

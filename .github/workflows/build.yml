@@ -1,0 +1,55 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Pebble system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-2.0-0 libglib2.0-0t64 libpixman-1-0 zlib1g libsndio7.0 libpng16-16t64
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install pebble-tool
+        run: uv tool install pebble-tool==5.3.0
+
+      - name: Cache Pebble SDK
+        id: sdk-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/share/pebble-sdk
+          key: pebble-sdk-${{ runner.os }}-4.44
+
+      - name: Install Pebble SDK 4.44
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: pebble sdk install 4.44
+
+      - run: npm ci
+      - run: npm run test:all
+      - run: pebble build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-viewer-pbw
+          path: build/pebble-chess-viewer.pbw
+          if-no-files-found: error

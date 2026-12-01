@@ -1,0 +1,186 @@
+#include <assert.h>
+#include <string.h>
+
+#include "core/game_model.h"
+#include "core/l10n.h"
+#include "core/move_format.h"
+#include "core/time_format.h"
+#include "ui/glance.h"
+
+static size_t s_glance_count;
+static char s_glance_subtitle[150];
+static time_t s_glance_expiration;
+
+void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
+                       void *context) {
+  s_glance_count = 0;
+  callback(NULL, 8, context);
+}
+
+AppGlanceResult app_glance_add_slice(AppGlanceReloadSession *session, AppGlanceSlice slice) {
+  (void)session;
+  s_glance_count++;
+  strcpy(s_glance_subtitle, slice.layout.subtitle_template_string);
+  s_glance_expiration = slice.expiration_time;
+  return APP_GLANCE_RESULT_SUCCESS;
+}
+
+uint32_t heap_bytes_free(void) {
+  return 65536;
+}
+
+static Game make_game(uint32_t id) {
+  Game game = {0};
+  game.id = id;
+  return game;
+}
+
+static void test_game_model(void) {
+  assert(game_model_init());
+  assert(game_model_capacity() > 0);
+
+  const Game first = make_game(1);
+  const Game second = make_game(2);
+  assert(game_model_upsert(&first));
+  assert(game_model_upsert(&second));
+
+  const uint32_t first_order[] = {2, 1};
+  game_model_set_order(first_order, 2, 3);
+  assert(game_model_count() == 2);
+  assert(game_model_total() == 3);
+  assert(game_model_get(0)->id == 2);
+
+  game_model_select(0);
+  const uint32_t reordered[] = {1, 2};
+  game_model_set_order(reordered, 2, 2);
+  assert(game_model_selected() == 1);
+  assert(game_model_get(game_model_selected())->id == 2);
+
+  game_model_start_at_end(true);
+  game_model_set_order(first_order, 2, 2);
+  assert(game_model_selected() == 1);
+  game_model_set_order(reordered, 2, 2);
+  assert(game_model_selected() == 1);
+  game_model_select(0);
+  game_model_set_order(first_order, 2, 2);
+  assert(game_model_get(game_model_selected())->id == 1);
+
+  game_model_remove(2);
+  game_model_set_order(first_order, 2, 1);
+  assert(game_model_count() == 1);
+  assert(game_model_get(0)->id == 1);
+
+  game_model_clear();
+  assert(game_model_count() == 0);
+  assert(game_model_total() == 0);
+  game_model_deinit();
+}
+
+static void test_time_format(void) {
+  char buffer[24];
+
+  time_format_remaining(86400, TIME_FORMAT_FULL, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "1 Day") == 0);
+  time_format_remaining(86399, TIME_FORMAT_FULL, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "23:59") == 0);
+  time_format_remaining(3600 + 5 * 60 + 59, TIME_FORMAT_FULL, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "01:05") == 0);
+  time_format_remaining(3599, TIME_FORMAT_FULL, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "59:59") == 0);
+  time_format_remaining(7200, TIME_FORMAT_SHORT, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "2h") == 0);
+  time_format_remaining(90, TIME_FORMAT_SHORT, buffer, sizeof(buffer));
+  assert(strcmp(buffer, "1m") == 0);
+  assert(time_format_shows_seconds(3599, TIME_FORMAT_FULL));
+  assert(!time_format_shows_seconds(3600, TIME_FORMAT_FULL));
+
+  assert(time_format_urgency(25000, 100000, false) == URGENCY_WARN);
+  assert(time_format_urgency(10000, 100000, false) == URGENCY_ALERT);
+  assert(time_format_urgency(86400, 259200, false) == URGENCY_WARN);
+  assert(time_format_urgency(3600, 259200, false) == URGENCY_ALERT);
+  assert(time_format_urgency(0, 0, true) == URGENCY_NEUTRAL);
+}
+
+static void test_clocks(void) {
+  Game game = make_game(1);
+  game.period = 3 * 86400;
+  game.deadline = 1000000 + 2 * 86400;
+  game.flags = GAME_FLAG_USER_TO_MOVE;
+  assert(game_model_clock_remaining(&game, true, 1000000) == 2 * 86400);
+  assert(game_model_clock_remaining(&game, true, 1000060) == 2 * 86400 - 60);
+  assert(game_model_clock_remaining(&game, false, 1000060) == 3 * 86400);
+  assert(game_model_clock_remaining(&game, true, game.deadline + 1) == 0);
+  game.flags = 0;
+  assert(game_model_clock_remaining(&game, true, 1000000) == 3 * 86400);
+  assert(game_model_clock_remaining(&game, false, 1000000) == 2 * 86400);
+  game.flags = GAME_FLAG_LIVE;
+  game.clocks[0] = 123;
+  assert(game_model_clock_remaining(&game, true, 1000000) == 123);
+}
+
+static void test_move_tail(void) {
+  char moves[64] = "1. e4 e5 2. Nf3 Nc6 3. Bb5";
+  assert(move_format_drop_oldest(moves, sizeof(moves)));
+  assert(strcmp(moves, "1. ... e5 2. Nf3 Nc6 3. Bb5") == 0);
+  assert(move_format_drop_oldest(moves, sizeof(moves)));
+  assert(strcmp(moves, "2. Nf3 Nc6 3. Bb5") == 0);
+  while (move_format_drop_oldest(moves, sizeof(moves))) {}
+  assert(strcmp(moves, "3. Bb5") == 0);
+  strcpy(moves, "123. O-O O-O-O#");
+  assert(move_format_drop_oldest(moves, sizeof(moves)));
+  assert(strcmp(moves, "123. ... O-O-O#") == 0);
+  assert(!move_format_drop_oldest(moves, sizeof(moves)));
+}
+
+static void test_glance(void) {
+  assert(game_model_init());
+  Game game = make_game(1);
+  game.flags = GAME_FLAG_USER_TO_MOVE | GAME_FLAG_SOURCE_LICHESS;
+  game.deadline = (int32_t)time(NULL) + 2 * 86400;
+  strcpy(game.opponent, "Opponent");
+  assert(game_model_upsert(&game));
+  const uint32_t order[] = {game.id};
+  game_model_set_order(order, 1, 1);
+  glance_update();
+  assert(s_glance_count == 1);
+  assert(s_glance_expiration == game.deadline);
+  assert(strstr(s_glance_subtitle, "Opponent: {time_until(") != NULL);
+
+  game.deadline += 86400;
+  assert(game_model_upsert(&game));
+  glance_update();
+  assert(s_glance_expiration == game.deadline);
+
+  const uint16_t excluded_flags[] = {
+    GAME_FLAG_SOURCE_LICHESS,
+    GAME_FLAG_USER_TO_MOVE | GAME_FLAG_ENDED,
+    GAME_FLAG_USER_TO_MOVE | GAME_FLAG_NO_CLOCK
+  };
+  for (size_t i = 0; i < sizeof(excluded_flags) / sizeof(excluded_flags[0]); i++) {
+    game.flags = excluded_flags[i];
+    assert(game_model_upsert(&game));
+    glance_update();
+    assert(s_glance_count == 0);
+  }
+  game.flags = GAME_FLAG_USER_TO_MOVE;
+  game.deadline = (int32_t)time(NULL) - 1;
+  assert(game_model_upsert(&game));
+  glance_update();
+  assert(s_glance_count == 0);
+  game_model_deinit();
+}
+
+static void test_localization(void) {
+  assert(strcmp(l10n(STR_SETUP_REQUIRED), "Setup Required") == 0);
+  assert(strcmp(l10n(STR_COUNT), "") == 0);
+}
+
+int main(void) {
+  test_game_model();
+  test_time_format();
+  test_clocks();
+  test_move_tail();
+  test_localization();
+  test_glance();
+  return 0;
+}

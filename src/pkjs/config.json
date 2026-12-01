@@ -1,0 +1,154 @@
+[
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Accounts"
+      },
+      {
+        "type": "input",
+        "messageKey": "CC_USER",
+        "label": "Chess.com username",
+        "defaultValue": ""
+      },
+      {
+        "type": "input",
+        "messageKey": "LI_USER",
+        "label": "Lichess username",
+        "defaultValue": ""
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Display"
+      },
+      {
+        "type": "select",
+        "messageKey": "THEME",
+        "label": "Board theme",
+        "defaultValue": "0",
+        "options": [
+          {"label": "Tournament", "value": "0"},
+          {"label": "Wood", "value": "1"},
+          {"label": "Black & White", "value": "2"},
+          {"label": "XBoard", "value": "3"}
+        ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "MODE_MOVES",
+        "label": "Recent moves",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "MODE_CLOCKS",
+        "label": "Clocks",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "MODE_RATINGS",
+        "label": "Ratings",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "MODE_SOURCE",
+        "label": "Game source",
+        "defaultValue": true
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Timeline"
+      },
+      {
+        "type": "toggle",
+        "messageKey": "PIN_ENABLE",
+        "label": "Show timeline pin",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "REMIND_1D",
+        "label": "Remind 1 day before",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "REMIND_1H",
+        "label": "Remind 1 hour before",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "REMIND_10M",
+        "label": "Remind 10 minutes before",
+        "defaultValue": true
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "About"
+      },
+      {
+        "type": "text",
+        "defaultValue": "Pebble Chess Viewer 0.1.0. Licensed under the MIT License."
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Credits"
+      },
+      {
+        "type": "heading",
+        "defaultValue": "Artwork",
+        "size": 5
+      },
+      {
+        "type": "text",
+        "defaultValue": "<ul style=\"padding-left: 1.25em\"><li style=\"list-style-type: disc\">Chess pieces by Colin M. L. Burnett (Cburnett), via Wikimedia Commons. Licensed under the BSD 3-Clause License; adapted for Pebble displays.</li></ul>"
+      },
+      {
+        "type": "heading",
+        "defaultValue": "Libraries",
+        "size": 5
+      },
+      {
+        "type": "text",
+        "defaultValue": "<ul style=\"padding-left: 1.25em\"><li style=\"list-style-type: disc\">Clay settings framework by Pebble Technology and contributors. Licensed under the MIT License.</li></ul>"
+      },
+      {
+        "type": "heading",
+        "defaultValue": "Data sources",
+        "size": 5
+      },
+      {
+        "type": "text",
+        "defaultValue": "<ul style=\"padding-left: 1.25em\"><li style=\"list-style-type: disc\">Chess.com: public game data.</li><li style=\"list-style-type: disc\">Lichess: public game data.</li></ul><p>Not affiliated with either service. Their trademarks belong to their respective owners.</p>"
+      }
+    ]
+  },
+  {
+    "type": "submit",
+    "defaultValue": "Save"
+  }
+]
