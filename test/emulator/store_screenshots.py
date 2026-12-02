@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Capture verified store listing candidates from the dedicated capture build."""
+
+import argparse
+import json
+import os
+import re
+import signal
+import struct
+import subprocess
+import time
+import zipfile
+from pathlib import Path
+
+SIZES = {
+    "aplite": (144, 168), "basalt": (144, 168), "chalk": (180, 180),
+    "diorite": (144, 168), "emery": (200, 228), "flint": (144, 168),
+    "gabbro": (260, 260),
+}
+MONO = {"aplite", "diorite", "flint"}
+PIECES = {piece: value for value, piece in enumerate(" PNBRQK  pnbrqk")}
+
+# Positions are from Kasparov vs Topalov, Wijk aan Zee 1999, and
+# Carlsen vs Anand, Chennai 2013 (world championship game 5).
+# Player handles are fictional.
+SCENES = (
+    dict(name="01-default", theme=0, mode=0, opponent="Magnus123",
+         fen="r1bQk2r/p1b2ppp/2p1p3/8/2P5/P1N1P3/1P4PP/2KR1B1R b kq - 0 15",
+         last=("d3", "d8"), flags=2 | 8, moves="14. Nxc6 bxc6 15. Qxd8+"),
+    dict(name="02-wood-clocks", theme=1, mode=2, opponent="KasparovGM",
+         fen="b2r3r/k4p1p/p2q1np1/NppP4/3R1Q2/P4PPB/1PP4P/1K2R3 b - - 0 24",
+         last=("d1", "d4"), flags=2, moves="23. exd5 Qd6 24. Rxd4"),
+    dict(name="03-xboard-moves", theme=3, mode=1, opponent="KasparovGM",
+         fen="b2r3r/k3Rp1p/p2q1np1/Np1P4/3p1Q2/P4PPB/1PP4P/1K6 b - - 1 25",
+         last=("e1", "e7"), flags=2 | 8, moves="24. Rxd4 cxd4 25. Re7+"),
+    dict(name="04-monochrome-ratings", theme=2, mode=3, opponent="AnandVishy",
+         fen="8/4k3/2p1pR2/p1r3pb/3rP2p/PP6/1KB2RPP/8 w - - 7 35",
+         last=("d8", "d4"), flags=1 | 2 | 128, moves="33. Kb2 Rd8 34. R1f2 Rd4"),
+    dict(name="05-result", theme=0, mode=0, opponent="KasparovGM",
+         fen="8/Q6p/6p1/5p2/5P2/2p3P1/3r3P/2K1k3 b - - 3 44",
+         last=("a4", "a7"), flags=4, moves="43. Kc1 Rd2 44. Qa7",
+         result="1-0"),
+)
+
+
+def board_bytes(fen):
+    squares = []
+    for row in fen.split()[0].split("/"):
+        rank = []
+        for piece in row:
+            rank.extend([0] * int(piece) if piece.isdigit() else [PIECES[piece]])
+        if len(rank) != 8:
+            raise ValueError(f"Invalid FEN rank: {row}")
+        squares.extend(rank)
+    if len(squares) != 64:
+        raise ValueError(f"Invalid FEN: {fen}")
+    return bytes(squares[i] * 16 + squares[i + 1] for i in range(0, 64, 2))
+
+
+def square(name):
+    return (8 - int(name[1])) * 8 + ord(name[0]) - ord("a")
+
+
+class Capture:
+    def __init__(self, platform, pbw, output):
+        self.platform, self.pbw, self.output = platform, pbw, output
+        with zipfile.ZipFile(pbw) as package:
+            info = json.loads(package.read("appinfo.json"))
+        if info["displayName"] != "Chess Viewer Store Capture":
+            raise ValueError("Expected the dedicated store capture PBW")
+        self.uuid, self.keys = info["uuid"], info["appKeys"]
+        self.process = None
+        self.log = None
+        self.command_log = None
+
+    def args(self, command, *args):
+        return ["pebble", command, "--emulator", self.platform, "--vnc", *map(str, args)]
+
+    def run(self, command, *args):
+        cmd = self.args(command, *args)
+        result = subprocess.run(cmd, text=True, stdout=self.command_log,
+                                stderr=subprocess.STDOUT, timeout=120)
+        self.command_log.flush()
+        if result.returncode:
+            raise RuntimeError(f"{command} failed; see {self.output / 'commands.log'}")
+
+    def wait(self, pattern, offset=0, timeout=30):
+        end = time.monotonic() + timeout
+        path = self.output / "app.log"
+        while time.monotonic() < end:
+            text = path.read_bytes()[offset:].decode(errors="replace")
+            if re.search(r"\b(ERROR|Crashed|HardFault|app fault|app crash)\b", text, re.I):
+                raise RuntimeError(f"Watch error; see {path}")
+            match = re.search(pattern, text)
+            if match:
+                return match
+            if self.process.poll() is not None:
+                raise RuntimeError(f"Install/log process exited; see {path}")
+            time.sleep(0.1)
+        raise TimeoutError(f"Watch did not report {pattern}; see {path}")
+
+    def mark(self):
+        return (self.output / "app.log").stat().st_size
+
+    def start(self):
+        self.output.mkdir(parents=True, exist_ok=True)
+        self.command_log = (self.output / "commands.log").open("w")
+        self.log = (self.output / "app.log").open("w")
+        ready = subprocess.run(
+            self.args("repl"),
+            input=("pebble.send_and_read(protocol.AppRunState("
+                   "data=protocol.AppRunStateRequest()), protocol.AppRunState, "
+                   "timeout=15); print('STORE_WATCH_READY')\n"),
+            text=True, capture_output=True, timeout=120)
+        self.command_log.write(ready.stdout + ready.stderr)
+        self.command_log.flush()
+        if ready.returncode or "STORE_WATCH_READY" not in ready.stdout.splitlines():
+            raise RuntimeError(f"Watch not ready; see {self.output / 'commands.log'}")
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+        self.process = subprocess.Popen(self.args("install", self.pbw, "--logs"),
+                                        stdout=self.log, stderr=subprocess.STDOUT,
+                                        env=env, start_new_session=True)
+        self.wait(r"App install succeeded", timeout=120)
+        self.wait(r"STORE_SCREEN ", timeout=60)
+
+    def message(self, integers=None, binary=None, strings=None):
+        args = ["--app-uuid", self.uuid]
+        for option, values in (("--int", integers), ("--bytes", binary), ("--string", strings)):
+            if values:
+                args.append(option)
+                args.extend(f"{self.keys[key]}={value}" for key, value in values.items())
+        self.run("send-app-message", *args)
+
+    def set_scene(self, scene, number):
+        flags = scene["flags"]
+        board = board_bytes(scene["fen"])
+        board_hash = 0
+        for value in board:
+            board_hash = (board_hash * 31 + value) & 0xffffffff
+        suffix = f"{flags} 0 0 {board_hash} {square(scene['last'][0])} {square(scene['last'][1])}"
+        self.message(integers={"MSG": 2, "THEME": scene["theme"],
+                               "STATUS_MODES": 15, "ANIMATIONS": 1})
+        self.message(
+            integers={"MSG": 3, "GAME_ID": number, "FLAGS": flags,
+                      "DEADLINE": int(time.time()) + 2 * 86400,
+                      "PERIOD": 3 * 86400, "END_TIME": 0},
+            binary={"BOARD": board.hex(),
+                    "LAST_SQ": bytes(map(square, scene["last"])).hex(),
+                    "CLOCKS": struct.pack("<ii", 2 * 86400, 3 * 86400).hex(),
+                    "RATINGS": struct.pack("<hh", 1850, 1900).hex()},
+            strings={"OPPONENT": scene["opponent"], "MOVES": scene["moves"],
+                     "RESULT": scene.get("result", ""), "TC_LABEL": "Chess.com Daily 3d"})
+        offset = self.mark()
+        self.message(integers={"MSG": 5, "TOTAL": 1},
+                     binary={"ORDER": struct.pack("<I", number).hex()})
+        match = self.wait(rf"STORE_SCREEN {number} {scene['theme']} (\d+) {suffix}\b", offset)
+        mode = int(match.group(1))
+        target = 0 if self.platform == "chalk" else scene["mode"]
+        for _ in range((target - mode) % 5):
+            offset = self.mark()
+            self.run("emu-button", "click", "select")
+            mode = (mode + 1) % 5
+            self.wait(rf"STORE_SCREEN {number} {scene['theme']} {mode} {suffix}\b", offset)
+
+    def screenshot(self, path):
+        self.run("screenshot", "--no-open", path)
+        with path.open("rb") as png:
+            header = png.read(24)
+        if header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:24]) != SIZES[self.platform]:
+            raise ValueError(f"Invalid screenshot dimensions: {path}")
+
+    def close(self):
+        if self.process and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGINT)
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.process.pid, signal.SIGTERM)
+                self.process.wait(timeout=10)
+        if self.log:
+            self.log.close()
+        if self.command_log:
+            self.command_log.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", required=True, choices=sorted(SIZES))
+    parser.add_argument("--pbw", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    root = args.output.resolve()
+    capture = Capture(args.platform, args.pbw.resolve(strict=True), root / "logs" / args.platform)
+    images = root / args.platform
+    images.mkdir(parents=True, exist_ok=True)
+    scenes = (SCENES[0], SCENES[1], SCENES[4]) if args.platform in MONO else SCENES
+    try:
+        capture.start()
+        for index, scene in enumerate(scenes, 1):
+            capture.set_scene(scene, index)
+            path = images / f"{args.platform}-{scene['name']}.png"
+            capture.screenshot(path)
+            print(f"{args.platform}: {path}", flush=True)
+    finally:
+        capture.close()
+
+
+if __name__ == "__main__":
+    main()

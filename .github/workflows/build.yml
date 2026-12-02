@@ -1,55 +1,300 @@
-name: Build and test
+name: Build
 
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+  merge_group:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  APPSTORE_API_BASE: https://appstore-api.repebble.com
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      platforms: ${{ steps.meta.outputs.platforms }}
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pebble
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install Pebble system dependencies
+      - name: Read app metadata
+        id: meta
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-2.0-0 libglib2.0-0t64 libpixman-1-0 zlib1g libsndio7.0 libpng16-16t64
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "platforms=$(node -p "JSON.stringify(require('./package.json').pebble.targetPlatforms)")" >> "$GITHUB_OUTPUT"
 
-      - uses: astral-sh/setup-uv@v7
+      - name: Verify tag matches package version
+        if: github.ref_type == 'tag'
+        run: |
+          if [ "${GITHUB_REF_NAME#v}" != "${{ steps.meta.outputs.version }}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${{ steps.meta.outputs.version }}" >&2
+            exit 1
+          fi
 
-      - name: Install pebble-tool
-        run: uv tool install pebble-tool==5.3.0
+      - name: Build release
+        run: pebble build
 
-      - name: Cache Pebble SDK
-        id: sdk-cache
-        uses: actions/cache@v5
+      - name: Prepare release artifact
+        run: |
+          mkdir -p dist
+          cp build/pebble-chess-viewer.pbw "dist/Pebble-Chess-Viewer-${{ steps.meta.outputs.version }}.pbw"
+
+      - name: Build debug mode
+        run: pebble build -- --mode=debug
+
+      - name: Verify release and debug package identities
+        run: |
+          python3 - <<'PY'
+          import glob
+          import json
+          import zipfile
+
+          with open("package.json", encoding="utf-8") as package_file:
+              project = json.load(package_file)["pebble"]
+          release_uuid = project["uuid"].lower()
+          release_name = project["displayName"]
+          debug_uuid = "3bb008ee-92ad-46e0-96d4-4777bd7b2b9c"
+
+          def appinfo_from(pattern):
+              paths = glob.glob(pattern)
+              if len(paths) != 1:
+                  raise SystemExit(f"Expected one PBW at {pattern}, found {len(paths)}")
+              with zipfile.ZipFile(paths[0]) as pbw:
+                  return json.loads(pbw.read("appinfo.json"))
+
+          release = appinfo_from("dist/Pebble-Chess-Viewer-*.pbw")
+          debug = appinfo_from("build/chess-viewer-debug.pbw")
+          for field in ("uuid", "shortName", "longName", "displayName"):
+              if release[field].lower() != (release_uuid if field == "uuid" else release_name.lower()):
+                  raise SystemExit(f"Release {field} is incorrect: {release[field]}")
+              expected = debug_uuid if field == "uuid" else f"{release_name} Debug"
+              if debug[field].lower() != expected.lower():
+                  raise SystemExit(f"Debug {field} is incorrect: {debug[field]}")
+          PY
+
+      - uses: actions/upload-artifact@v6
         with:
-          path: ~/.local/share/pebble-sdk
-          key: pebble-sdk-${{ runner.os }}-4.44
-
-      - name: Install Pebble SDK 4.44
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
-        run: pebble sdk install 4.44
-
-      - run: npm ci
-      - run: npm run test:all
-      - run: pebble build
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chess-viewer-pbw
-          path: build/Pebble-Chess-Viewer.pbw
+          name: pbw-release
+          path: dist/*.pbw
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pbw-debug
+          path: build/chess-viewer-debug.pbw
+          if-no-files-found: error
+
+      - name: Build store capture mode (not published)
+        run: pebble build -- --mode=store
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pbw-store-capture
+          path: build/chess-viewer-store.pbw
+          if-no-files-found: error
+
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pebble
+      - name: Run host and JavaScript tests
+        run: npm run test:all
+
+  sanity:
+    if: always()
+    needs: [build, host-tests, store-screenshots]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require build and tests
+        env:
+          BUILD: ${{ needs.build.result }}
+          HOST: ${{ needs.host-tests.result }}
+          SCREENSHOTS: ${{ needs.store-screenshots.result }}
+        run: |
+          test "$BUILD" = success
+          test "$HOST" = success
+          test "$SCREENSHOTS" = success
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, host-tests]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: pbw-release
+          path: dist
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/*.pbw
+            LICENSE
+            CREDITS.md
+            LICENSES/BSD-3-Clause-Cburnett.txt
+          generate_release_notes: true
+
+  store-screenshots:
+    needs: [build, host-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.build.outputs.platforms) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-pebble
+      - uses: actions/download-artifact@v7
+        with:
+          name: pbw-store-capture
+          path: dist
+      - name: Capture store screenshots
+        run: |
+          python3 test/emulator/store_screenshots.py \
+            --platform "${{ matrix.platform }}" \
+            --pbw "dist/chess-viewer-store.pbw" \
+            --output store-screenshots
+      - name: Upload store screenshots
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-screenshots-${{ matrix.platform }}
+          path: store-screenshots/${{ matrix.platform }}/*.png
+          if-no-files-found: error
+      - name: Upload capture logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: store-screenshot-logs-${{ matrix.platform }}
+          path: store-screenshots/logs/
+          if-no-files-found: warn
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, host-tests, release, store-screenshots]
+    runs-on: ubuntu-24.04
+    environment: Pebble Appstore
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      outcome: ${{ steps.publish.outcome }}
+      stage: ${{ steps.publish.outputs.stage }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: pbw-release
+          path: dist
+      - name: Publish to Pebble App Store
+        id: publish
+        continue-on-error: true
+        env:
+          APP_ID: ${{ vars.APPSTORE_APP_ID }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "stage=configuration" >> "$GITHUB_OUTPUT"
+          test -n "$APP_ID" || { echo "APPSTORE_APP_ID is not configured" >&2; exit 1; }
+          UUID=$(jq -er '.pebble.uuid | select(type == "string" and length > 0) | ascii_downcase' package.json)
+          echo "stage=authentication" >> "$GITHUB_OUTPUT"
+          TOKEN=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$APPSTORE_API_BASE" | jq -er '.value | select(type == "string" and length > 0)')
+          echo "::add-mask::$TOKEN"
+          echo "stage=listing" >> "$GITHUB_OUTPUT"
+          APP=$(curl -fsS -H "Authorization: Bearer ""$TOKEN" "$APPSTORE_API_BASE/api/v1/developer/me" | \
+            jq -ce --arg uuid "$UUID" '
+              [.apps[] | select((.app_uuid // "" | ascii_downcase) == $uuid)] |
+              if length == 1 then .[0] else error("Expected one App Store listing for the app UUID") end |
+              if (.app_id | type == "string" and length > 0) and
+                 (.versions | type == "array" and all(.[]; type == "string"))
+              then . else error("App Store response is missing an app ID or versions") end')
+          test "$(jq -r '.app_id' <<<"$APP")" = "$APP_ID" || { echo "APPSTORE_APP_ID does not match the app UUID" >&2; exit 1; }
+          if jq -e --arg version "$VERSION" '.versions | index($version) != null' <<<"$APP" >/dev/null; then
+            echo "Version $VERSION already exists in the App Store."
+            exit 0
+          fi
+          echo "stage=upload" >> "$GITHUB_OUTPUT"
+          curl -fsS -H "Authorization: Bearer ""$TOKEN" \
+            --form-string "version=$VERSION" \
+            -F "pbwFile=@dist/Pebble-Chess-Viewer-$VERSION.pbw" \
+            --form-string isPublished=true \
+            "$APPSTORE_API_BASE/api/dashboard/apps/$APP_ID/releases"
+      - name: Warn about manual publishing
+        if: steps.publish.outcome == 'failure'
+        run: echo "::warning::Pebble App Store publication failed; a manual publishing issue will be created."
+
+  manual-publishing-issue:
+    if: always() && !cancelled() && needs.build.result == 'success' && needs.store-screenshots.result == 'success' && needs.publish.outputs.outcome == 'failure'
+    needs: [build, host-tests, release, store-screenshots, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Create or update manual publishing issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          FAILURE_STAGE: ${{ needs.publish.outputs.stage }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]+)?$ ]] || { echo "Invalid version" >&2; exit 1; }
+          title="Publish Chess Viewer v$VERSION"
+          gh release view "v$VERSION" --repo "$GH_REPO" --json url,body > release.json
+          release_url=$(jq -er '.url | select(type == "string" and length > 0)' release.json)
+          jq -er '.body | select(type == "string")' release.json > release-notes.md
+          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | select(.name == "pbw-release" or (.name | startswith("store-screenshots-"))) | [.name, (.id | tostring)] | @tsv' > artifacts.tsv
+          {
+            printf 'Automatic Pebble App Store publication failed during **%s**. [View the workflow run](%s).\n\n' "$FAILURE_STAGE" "$RUN_URL"
+            printf '[GitHub release v%s](%s)\n\n' "$VERSION" "$release_url"
+            printf '### Manual publishing\n\n'
+            printf '%s\n' '- [ ] Download the release PBW and publish it in the Pebble Developer Dashboard.' \
+              '- [ ] Copy the release notes below into the Pebble App Store release notes.' \
+              '- [ ] Upload the desired screenshots and verify the store listing.' \
+              '- [ ] Close this issue once publication is complete.'
+            printf '\n### Release notes\n\nCopy the following release notes when manually publishing:\n\n'
+            sed 's/^/> /' release-notes.md
+            printf '\n### Workflow artifacts\n\n'
+            while IFS=$'\t' read -r name id; do
+              printf -- '- [%s](%s/artifacts/%s)\n' "$name" "$RUN_URL" "$id"
+            done < artifacts.tsv
+            printf '\nArtifact links expire according to GitHub Actions retention settings.\n'
+          } > issue.md
+          existing=$(gh issue list --state all --search "\"$title\" in:title" --limit 1000 --json number,title,state \
+            | jq -c --arg title "$title" '[.[] | select(.title == $title)] | first // empty')
+          if [ -n "$existing" ]; then
+            number=$(jq -r '.number' <<<"$existing")
+            gh issue comment "$number" --body-file issue.md
+            gh issue edit "$number" --add-assignee ewsandor
+            if [ "$(jq -r '.state' <<<"$existing")" = "CLOSED" ]; then
+              gh issue reopen "$number"
+            fi
+          else
+            gh issue create --title "$title" --body-file issue.md --assignee ewsandor
+          fi
