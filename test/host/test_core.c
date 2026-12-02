@@ -136,6 +136,14 @@ static void test_time_format(void) {
   assert(strcmp(buffer, "1m") == 0);
   assert(time_format_shows_seconds(3599, TIME_FORMAT_FULL));
   assert(!time_format_shows_seconds(3600, TIME_FORMAT_FULL));
+  assert(time_format_next_change(0, TIME_FORMAT_FULL) == 0);
+  assert(time_format_next_change(86400, TIME_FORMAT_FULL) == 1);
+  assert(time_format_next_change(86499, TIME_FORMAT_SHORT) == 100);
+  assert(time_format_next_change(3661, TIME_FORMAT_FULL) == 2);
+  assert(time_format_next_change(3600, TIME_FORMAT_SHORT) == 1);
+  assert(time_format_next_change(90, TIME_FORMAT_SHORT) == 31);
+  assert(time_format_next_change(59, TIME_FORMAT_SHORT) == 1);
+  assert(time_format_next_change(3599, TIME_FORMAT_FULL) == 1);
 
   assert(time_format_urgency(25000, 100000, false) == URGENCY_WARN);
   assert(time_format_urgency(10000, 100000, false) == URGENCY_ALERT);

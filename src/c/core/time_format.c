@@ -36,6 +36,21 @@ bool time_format_shows_seconds(int32_t seconds, TimeFormatStyle style) {
   return seconds > 0 && seconds < 3600 && style == TIME_FORMAT_FULL;
 }
 
+int32_t time_format_next_change(int32_t seconds, TimeFormatStyle style) {
+  if (seconds <= 0) {
+    return 0;
+  }
+  int32_t unit = 1;
+  if (seconds >= 86400) {
+    unit = 86400;
+  } else if (seconds >= 3600) {
+    unit = style == TIME_FORMAT_FULL ? 60 : 3600;
+  } else if (seconds >= 60 && style == TIME_FORMAT_SHORT) {
+    unit = 60;
+  }
+  return seconds % unit + 1;
+}
+
 Urgency time_format_urgency(int32_t remaining, int32_t period, bool no_clock) {
   if (no_clock || period <= 0) {
     return URGENCY_NEUTRAL;

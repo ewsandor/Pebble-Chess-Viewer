@@ -34,6 +34,7 @@ static GBitmap *s_piece_mask_sheet;
 static GBitmap *s_piece_masks[12];
 #endif
 static AppTimer *s_notice_timer;
+static AppTimer *s_clock_timer;
 static char s_message_title[40];
 static char s_message_body[120];
 static char s_notice[48];
@@ -587,17 +588,64 @@ static void prv_capture_outgoing(void) {
 }
 #endif
 
-static void prv_tick(struct tm *tick_time, TimeUnits units_changed) {
-  (void)tick_time;
-  (void)units_changed;
-  if (s_layer) {
-    layer_mark_dirty(s_layer);
+static void prv_schedule_clock(void);
+
+static void prv_clock_changed(void *context) {
+  (void)context;
+  s_clock_timer = NULL;
+  if (s_layer) layer_mark_dirty(s_layer);
+  prv_schedule_clock();
+}
+
+static void prv_schedule_clock(void) {
+  if (s_clock_timer) {
+    app_timer_cancel(s_clock_timer);
+    s_clock_timer = NULL;
   }
   const Game *game = game_model_get(game_model_selected());
-  if (game && time_format_shows_seconds(prv_remaining(game), TIME_FORMAT_FULL)) {
-    tick_timer_service_subscribe(SECOND_UNIT, prv_tick);
-  } else {
-    tick_timer_service_subscribe(MINUTE_UNIT, prv_tick);
+  if (!s_layer || s_show_message || !game ||
+      (game->flags & (GAME_FLAG_ENDED | GAME_FLAG_NO_CLOCK)) || !game->deadline) {
+    return;
+  }
+
+  const GRect bounds = layer_get_bounds(s_layer);
+  const bool small_round = PBL_IF_ROUND_ELSE(true, false) && bounds.size.w < 200;
+  const bool details = small_round && s_details;
+  const uint8_t mode = (s_status_mode == 3 && !prv_has_ratings(game)) ? 0 : s_status_mode;
+  if (!details && (s_notice[0] || (!small_round && mode != 0 && mode != 2))) {
+    return;
+  }
+
+  time_t now;
+  uint16_t millis;
+  time_ms(&now, &millis);
+  const int32_t remaining = game->deadline - (int32_t)now;
+  const bool bold = prv_user_to_move(game);
+  const bool large = bounds.size.w >= 200;
+  const GFont font = fonts_get_system_font(details ? FONT_KEY_GOTHIC_14 :
+      (large ? (bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18) :
+               (bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14)));
+  int16_t width = bounds.size.w;
+  char prefix[30] = "";
+  if (details) {
+    width -= 24;
+    snprintf(prefix, sizeof(prefix), "%s", bold ? "Your move: " : "Opponent: ");
+  } else if (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 && mode == 0) {
+    width = 136;
+    snprintf(prefix, sizeof(prefix), "%s ", game->opponent);
+  } else if (!small_round && mode == 2) {
+    width = (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 ? 136 : width) / 2 - 4;
+  } else if (!small_round) {
+    width -= width * 2 / 3;
+  }
+  char text[64], formatted[20];
+  time_format_remaining(remaining, TIME_FORMAT_FULL, formatted, sizeof(formatted));
+  snprintf(text, sizeof(text), "%s%s", prefix, formatted);
+  const TimeFormatStyle style = prv_fits(text, font, width) ? TIME_FORMAT_FULL : TIME_FORMAT_SHORT;
+  const int32_t delay = time_format_next_change(remaining, style);
+  if (delay > 0) {
+    s_clock_timer = app_timer_register((uint32_t)delay * 1000 - millis,
+                                       prv_clock_changed, NULL);
   }
 }
 
@@ -607,6 +655,7 @@ static void prv_clear_notice(void *context) {
   if (s_layer) {
     layer_mark_dirty(s_layer);
   }
+  prv_schedule_clock();
 }
 
 static void prv_show_count_notice(void) {
@@ -770,7 +819,8 @@ static void prv_move_selection(int direction) {
   game_model_select(next);
   s_status_mode = settings_status_mode();
   prv_slide(direction);
-  prv_tick(NULL, MINUTE_UNIT);
+  layer_mark_dirty(s_layer);
+  prv_schedule_clock();
 }
 
 static void prv_up_click(ClickRecognizerRef recognizer, void *context) {
@@ -798,6 +848,7 @@ static void prv_select_click(ClickRecognizerRef recognizer, void *context) {
   settings_set_status_mode(s_status_mode);
 #endif
   layer_mark_dirty(s_layer);
+  prv_schedule_clock();
 }
 
 static void prv_select_long(ClickRecognizerRef recognizer, void *context) {
@@ -813,6 +864,7 @@ static void prv_back_click(ClickRecognizerRef recognizer, void *context) {
   if (s_details) {
     s_details = false;
     layer_mark_dirty(s_layer);
+    prv_schedule_clock();
   } else {
     window_stack_pop(true);
   }
@@ -869,11 +921,14 @@ static void prv_window_load(Window *window) {
     }
   }
   layer_mark_dirty(s_layer);
-  tick_timer_service_subscribe(MINUTE_UNIT, prv_tick);
+  prv_schedule_clock();
 }
 
 static void prv_window_unload(Window *window) {
-  tick_timer_service_unsubscribe();
+  if (s_clock_timer) {
+    app_timer_cancel(s_clock_timer);
+    s_clock_timer = NULL;
+  }
   if (s_transition) {
     animation_unschedule(s_transition);
   }
@@ -950,6 +1005,7 @@ void main_window_data_changed(void) {
   if (s_layer) {
     layer_mark_dirty(s_layer);
   }
+  prv_schedule_clock();
 }
 
 void main_window_show_message(const char *title, const char *body, uint8_t severity) {
@@ -960,6 +1016,7 @@ void main_window_show_message(const char *title, const char *body, uint8_t sever
   if (s_layer) {
     layer_mark_dirty(s_layer);
   }
+  prv_schedule_clock();
 }
 
 void main_window_show_notice(const char *text) {
@@ -971,5 +1028,5 @@ void main_window_show_notice(const char *text) {
   if (s_layer) {
     layer_mark_dirty(s_layer);
   }
+  prv_schedule_clock();
 }
-
