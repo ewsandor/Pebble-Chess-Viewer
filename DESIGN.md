@@ -931,8 +931,10 @@ current urgency background, and the cached game stays visible.
   - Color sheets are `pieces_16.png` (192×16, 2-bit) and `pieces_20.png` (240×20, 2-bit).
     The 20 px sheet is included only for emery and gabbro.
   - B&W platforms use `pieces_16_mono.png` and `pieces_16_mask.png` (192×16, 1-bit each).
-  - `tools/render-pieces.py` regenerates these assets from the source SVGs using ImageMagick
-    and Pillow. Normal builds use the checked-in PNGs and require neither tool.
+  - The pieces use size-specific, pixel-aligned SVGs based on the Cburnett artwork;
+    dark pieces have a dark fill with light details. `tools/render-pieces.py`
+    regenerates the sheets from the source SVGs using Inkscape and Pillow.
+    Normal builds use the checked-in PNGs.
 - **App icon.** A straight-segment version of the Cburnett white knight on a transparent
   25×25 menu icon, with a 2 px outline. Store icons are 80×80 and 144×144 PNGs on
   tournament green (`#55aa55`, matching `GColorMayGreen`). `tools/render-icons.py`
