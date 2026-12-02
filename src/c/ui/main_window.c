@@ -539,6 +539,18 @@ static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
   } else {
     prv_draw_game(ctx, game, bounds, s_status_mode, s_notice, prv_more_games());
   }
+#if defined(CHESSVIEWER_STORE_CAPTURE)
+  uint32_t board_hash = 0;
+  if (game) {
+    for (size_t i = 0; i < sizeof(game->board); i++) {
+      board_hash = board_hash * 31 + game->board[i];
+    }
+  }
+  APP_LOG(APP_LOG_LEVEL_INFO, "STORE_SCREEN %lu %u %u %u %u %u %lu %u %u",
+          (unsigned long)(game ? game->id : 0), settings_theme(), s_status_mode,
+          game ? game->flags : 0, s_show_message, s_details, (unsigned long)board_hash,
+          game ? game->last_from : 255, game ? game->last_to : 255);
+#endif
 }
 
 #if !defined(PBL_PLATFORM_APLITE)

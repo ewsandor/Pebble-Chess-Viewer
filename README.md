@@ -32,6 +32,33 @@ and uses a separate test UUID.
 Install a build on an emulator with `pebble install --emulator <platform>`. In
 headless environments, include `--vnc` on every emulator command.
 
+## Store screenshots and releases
+
+CI builds a separate, non-publishable capture app and generates up to five
+native-resolution screenshots per platform on pushes and pull requests. The
+scenes depict positions from Kasparov–Topalov (Wijk aan Zee 1999) and
+Carlsen–Anand (2013 world championship, game 5), with fictional handles
+`KasparovGM`, `Magnus123`, and `AnandVishy`. Aplite, Diorite, and Flint receive three scenes;
+Chalk displays its normal board status rather than cycling status modes.
+The first scene uses the default theme and main-screen status. Download the
+`store-screenshots-<platform>` artifacts to review and upload them manually;
+the automated App Store publication uploads the release PBW, not screenshots.
+
+To capture locally, use a dedicated emulator (the capture app stores settings):
+
+```sh
+pebble build -- --mode=store
+python3 test/emulator/store_screenshots.py --platform emery \
+  --pbw build/chess-viewer-store.pbw --output store-screenshots
+```
+
+For a release, tag a commit `v<version>` matching `package.json`. CI checks the
+version, builds and tests the app, creates a GitHub release, and requires all
+screenshot jobs to pass before attempting App Store publication. Configure the
+`Pebble Appstore` environment and its `APPSTORE_APP_ID` variable and authorize
+GitHub OIDC for the matching App Store listing. If automatic publishing fails,
+CI opens or updates an issue with the release and screenshot links.
+
 ## Configuration
 
 Open the app's settings in the Pebble mobile app to enter Chess.com and/or
