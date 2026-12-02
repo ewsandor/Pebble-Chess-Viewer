@@ -124,8 +124,8 @@ test('normalizes a lichess correspondence game and trusts its UCI last move', fu
 test('normalizes live clocks consistently across polls for either player', function() {
   const raw = {
     id: 'live', variant: 'standard', lastFen: afterE4Fen, moves: '1. e4',
-    lastMoveAt: 1890000000123, clock: {limit: 600, increment: 0},
-    clocks: [55000, 48000],
+    lastMoveAt: 1890000000123, clock: {initial: 600, increment: 0},
+    clocks: [59000, 55000, 48000],
     players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
   };
   const originalNow = Date.now;
@@ -135,11 +135,15 @@ test('normalizes live clocks consistently across polls for either player', funct
     const bob = lichess.normalizeGame(raw, 'Bob', false);
     Date.now = function() { return raw.lastMoveAt + 60000; };
     assert.deepEqual(lichess.normalizeGame(raw, 'Alice', false), alice);
-    assert.equal(alice.deadline, Math.floor(raw.lastMoveAt / 1000) + 480);
-    assert.equal(alice.userClock, 550);
-    assert.equal(alice.opponentClock, 480);
-    assert.equal(bob.userClock, 480);
-    assert.equal(bob.opponentClock, 550);
+    assert.equal(alice.deadline, Math.floor(raw.lastMoveAt / 1000) + 550);
+    assert.equal(alice.userClock, 480);
+    assert.equal(alice.opponentClock, 550);
+    assert.equal(bob.userClock, 550);
+    assert.equal(bob.opponentClock, 480);
+    const firstMove = lichess.normalizeGame(Object.assign({}, raw, {clocks: [59000]}), 'Bob', false);
+    assert.equal(firstMove.userClock, 600);
+    assert.equal(firstMove.opponentClock, 590);
+    assert.equal(firstMove.tcLabel, 'Lichess Live 10');
   } finally {
     Date.now = originalNow;
   }

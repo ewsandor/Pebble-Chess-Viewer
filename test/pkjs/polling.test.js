@@ -61,6 +61,26 @@ test('polls active games promptly while respecting each source cooldown', async 
     await new Promise(function(resolve) { setImmediate(resolve); });
     assert.equal(ccCalls, 1);
     assert.equal(liCalls, 2);
+    chesscom.fetchGames = function() {
+      ccCalls++;
+      return Promise.resolve([{key: 'cc', userToMove: false}]);
+    };
+    time += 110000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 2);
+    time += 10000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 2);
+    time += 20000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 3);
+    time += 15000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 4);
   } finally {
     chesscom.fetchGames = originalCC;
     lichess.fetchGames = originalLI;

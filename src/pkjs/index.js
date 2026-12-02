@@ -191,6 +191,7 @@ function requestSource(source) {
       cachedGames.chesscom = mergeSourceGames('chesscom', games);
       sourceBackoff.chesscom = 0;
       sourcePauseUntil.chesscom = Date.now() + sourceInterval.chesscom;
+      sourceInterval.chesscom = Math.floor(sourceInterval.chesscom / 2);
     }).catch(function(error) {
       recoverableSourceError('chesscom', error);
     });
@@ -200,6 +201,7 @@ function requestSource(source) {
     cachedGames.lichess = mergeSourceGames('lichess', games);
     sourceBackoff.lichess = 0;
     sourcePauseUntil.lichess = Date.now() + sourceInterval.lichess;
+    sourceInterval.lichess = Math.floor(sourceInterval.lichess / 2);
   }).catch(function(error) {
     recoverableSourceError('lichess', error);
   });

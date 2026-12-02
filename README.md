@@ -70,6 +70,12 @@ are preserved. The App Glance includes only games awaiting your move.
 On devices other than Aplite, the Display section includes an Animations toggle
 (enabled by default). Disable it for immediate game changes without end-of-list bounces.
 
+While the app is open, the phone checks for changes every 10 seconds when an
+opponent can move or a live game is active, and every minute otherwise. Server
+cache lifetimes and rate limits can extend these intervals. Chess.com's public
+API exposes ongoing daily games, not live-game positions; Lichess delays public
+ongoing-game exports by 3–60 seconds. A manual refresh also respects cooldowns.
+
 ## Controls
 
 - Up and Down move between the available games.

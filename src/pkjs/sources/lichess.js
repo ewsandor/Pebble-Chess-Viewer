@@ -30,7 +30,7 @@ function readNdjson(body) {
 function timeControlLabel(game, period) {
   if (game.daysPerTurn) return 'Correspondence ' + game.daysPerTurn + 'd';
   if (game.clock) {
-    const initial = Math.floor(game.clock.limit / 60);
+    const initial = Math.floor((game.clock.initial || game.clock.limit || 0) / 60);
     const increment = game.clock.increment || 0;
     return (game.speed || 'Live') + ' ' + initial + (increment ? '+' + increment : '');
   }
@@ -64,7 +64,7 @@ function normalizeGame(game, username, ended) {
     const correspondence = Number(game.daysPerTurn) > 0;
     const lastMoveAt = Number(game.lastMoveAt) || 0;
     const period = correspondence ? Number(game.daysPerTurn) * 86400 :
-      Number(game.clock && game.clock.limit) || 0;
+      Number(game.clock && (game.clock.initial || game.clock.limit)) || 0;
     let deadline = 0;
     let userClock = period;
     let opponentClock = period;
@@ -80,8 +80,11 @@ function normalizeGame(game, username, ended) {
       deadline = Math.floor(lastMoveAt / 1000 + period);
     } else if (game.clock && Array.isArray(game.clocks) && lastMoveAt) {
       const sideToMoveWhite = fields[1] === 'w';
-      const rawWhite = Number(game.clocks[0]) / 100;
-      const rawBlack = Number(game.clocks[1]) / 100;
+      const count = game.clocks.length;
+      const last = count ? Number(game.clocks[count - 1]) / 100 : period;
+      const previous = count > 1 ? Number(game.clocks[count - 2]) / 100 : period;
+      const rawWhite = sideToMoveWhite ? previous : last;
+      const rawBlack = sideToMoveWhite ? last : previous;
       userClock = Math.max(0, userWhite ? rawWhite : rawBlack);
       opponentClock = Math.max(0, userWhite ? rawBlack : rawWhite);
       const activeClock = sideToMoveWhite ? rawWhite : rawBlack;

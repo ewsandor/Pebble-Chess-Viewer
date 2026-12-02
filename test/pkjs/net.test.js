@@ -9,9 +9,13 @@ test('honors freshness, validators, missing bodies, and retry-after', async func
   const data = {};
   const replies = [];
   const requests = [];
+  let failCacheWrites = false;
   global.localStorage = {
     getItem: function(key) { return data[key] || null; },
-    setItem: function(key, value) { data[key] = value; }
+    setItem: function(key, value) {
+      if (failCacheWrites && key === 'chess-viewer-http-cache-v1') throw new Error('quota');
+      data[key] = value;
+    }
   };
   global.XMLHttpRequest = function() {
     this.headers = {};
@@ -60,6 +64,14 @@ test('honors freshness, validators, missing bodies, and retry-after', async func
     await net.request('https://other.test/private');
     assert.equal(store.getHttpCache('https://other.test/private'), null);
     assert.equal(store.getEtag('https://other.test/private'), '');
+    store.setHttpCache('https://other.test/quota', 'old');
+    failCacheWrites = true;
+    replies.push({status: 200, body: 'new', headers: {'Cache-Control': 'max-age=60', ETag: 'new'}});
+    assert.equal((await net.request('https://other.test/quota')).body, 'new');
+    failCacheWrites = false;
+    replies.push({status: 200, body: 'newer'});
+    assert.equal((await net.request('https://other.test/quota')).body, 'newer');
+    assert.equal(requests[requests.length - 1].headers['If-None-Match'], undefined);
   } finally {
     Date.now = now;
     delete global.localStorage;

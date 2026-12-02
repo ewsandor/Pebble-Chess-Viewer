@@ -6,6 +6,7 @@ const log = require('./log');
 let requestQueue = Promise.resolve();
 const freshUntil = {};
 const rateLimitedUntil = {};
+const invalidCache = {};
 
 function rememberFreshness(url, xhr) {
   const control = xhr.getResponseHeader('Cache-Control') || '';
@@ -35,7 +36,7 @@ function request(url, options) {
         reject({code: 'RATE_LIMIT', status: 429, url: url, retryAfter: remaining});
         return;
       }
-      const cached = store.getHttpCache(url);
+      const cached = invalidCache[url] ? null : store.getHttpCache(url);
       if (!unconditional && cached !== null && Date.now() < freshUntil[url]) {
         resolve({body: cached, status: 200, notModified: true});
         return;
@@ -75,10 +76,13 @@ function request(url, options) {
         }
         const responseEtag = xhr.getResponseHeader('ETag');
         const noStore = /\bno-store\b/i.test(xhr.getResponseHeader('Cache-Control') || '');
-        store.setEtag(url, noStore ? '' : responseEtag);
-        store.setLastModified(url, noStore ? '' : xhr.getResponseHeader('Last-Modified'));
-        store.setHttpCache(url, noStore ? null : xhr.responseText);
-        rememberFreshness(url, xhr);
+        const saved = store.setHttpCache(url, noStore ? null : xhr.responseText);
+        const etagSaved = store.setEtag(url, noStore || !saved ? '' : responseEtag);
+        const modifiedSaved = store.setLastModified(url,
+          noStore || !saved ? '' : xhr.getResponseHeader('Last-Modified'));
+        invalidCache[url] = !saved || !etagSaved || !modifiedSaved;
+        if (!invalidCache[url]) rememberFreshness(url, xhr);
+        else freshUntil[url] = 0;
         resolve({body: xhr.responseText, status: xhr.status, notModified: false});
       };
       xhr.onerror = function() {
