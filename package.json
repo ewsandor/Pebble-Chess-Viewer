@@ -140,6 +140,29 @@
           "file": "images/app-icon.png",
           "menuIcon": true,
           "memoryFormat": "Smallest"
+        },
+        {
+          "type": "bitmap",
+          "name": "TIMELINE_ICON_SMALL",
+          "file": "images/timeline-icon-50.png",
+          "memoryFormat": "Smallest"
+        },
+        {
+          "type": "bitmap",
+          "name": "TIMELINE_ICON_LARGE",
+          "file": "images/timeline-icon-80.png",
+          "memoryFormat": "Smallest"
+        }
+      ],
+      "publishedMedia": [
+        {
+          "name": "CHESS_KNIGHT",
+          "id": 1,
+          "timeline": {
+            "tiny": "APP_ICON",
+            "small": "TIMELINE_ICON_SMALL",
+            "large": "TIMELINE_ICON_LARGE"
+          }
         }
       ]
     }

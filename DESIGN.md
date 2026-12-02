@@ -241,7 +241,7 @@ REQUIREMENTS.md.
 | A-16 | Games with no clock (lichess unlimited correspondence; chess.com vacation, `move_by = 0`) show "No clock" on the theme's **neutral background** (§8.4) with no bar or ring. Ended games use the same neutral background. They are excluded from the glance and pin. | SB-4 | There is no deadline to show. |
 | A-17 | When no user-turn game has a future deadline, the App Glance is **cleared** (no slices), so the launcher shows the default glance. No "No active games" text is shown. | GL-1 | A blank default is cleaner than a placeholder message. |
 | A-18 | On round displays the proportional indicator is a **4 px time ring** at the bezel only. There is no time bar under the status text. | SB-4 | Keeps the proportional reading the requirement asks for without taking space from the board. |
-| A-19 | The timeline pin uses the system **alarm-clock** icon. A custom icon may replace it later. | GL-5 | Chess clocks are familiar over-the-board tools, so a clock reads more naturally than a calendar in a chess context. |
+| A-19 | The timeline pin and reminders use the published knight icon. | GL-5 | The knight matches the app icon and identifies the pin as a chess reminder. |
 | A-20 | On color displays the **whole background is colored by urgency**, instead of coloring the time bar. With plenty of time it is the theme's dark-square color; it switches to yellow and then red at the A-9 thresholds. A **3 px time bar** under the status text (the time ring on round displays) still shows the fraction left. Text is white on dark backgrounds and black on yellow; the bar color follows A-22. B&W displays keep the §8.5 design. | SB-4 | A solid colored background fits the Pebble design language and reads at a glance; the time bar keeps the exact fraction visible. |
 | A-21 | **Message screens are colored by severity.** Expected states (Loading, Setup Required, No Active Games) use the theme's neutral background. Warnings use yellow and errors use red (§8.9). | UI-3 | Color tells the user at a glance whether anything is wrong. |
 | A-22 | The **time bar and time ring color is a theme role of its own** for each urgency level, separate from the status text color. It defaults to the text color. | MS-4, SB-4 | Lets a theme use an accent bar (for example gold on green) without changing text legibility. |
@@ -933,11 +933,15 @@ current urgency background, and the cached game stays visible.
   - B&W platforms use `pieces_16_mono.png` and `pieces_16_mask.png` (192×16, 1-bit each).
   - `tools/render-pieces.py` regenerates these assets from the source SVGs using ImageMagick
     and Pillow. Normal builds use the checked-in PNGs and require neither tool.
-- **App icon and glance icon.** A new knight-head icon following the Pebble iconography style
-  guide: 2 px strokes, flat fills, 25×25 menu icon and 25×25 glance icon. SVG sources and
-  full-resolution PNGs are kept in `resources/source/` for publishing.
-- **Timeline icon.** The system icon `system://images/ALARM_CLOCK` (A-19). Local pins cannot
-  use custom icons today; a custom icon may replace it if that changes.
+- **App icon.** A straight-segment version of the Cburnett white knight on a transparent
+  25×25 menu icon, with a 2 px outline. Store icons are 80×80 and 144×144 PNGs on
+  tournament green (`#55aa55`, matching `GColorMayGreen`). `tools/render-icons.py`
+  regenerates the PNGs from their source SVGs using Inkscape and Pillow. Normal builds
+  use the checked-in PNGs.
+- **Timeline icon.** The published knight icon `app://images/CHESS_KNIGHT` (A-19) maps
+  the 25×25 app icon and 50×50 and 80×80 timeline PNGs to the three timeline sizes.
+  Their SVG outlines are 2 px, 3 px and 4 px respectively. `tools/render-icons.py`
+  regenerates them.
 - **Fonts.** System Gothic fonts only.
 
 ### 8.11 Mock-ups
@@ -1002,10 +1006,10 @@ Not compiled on aplite (`PBL_PLATFORM_APLITE`), where the system shows the defau
 | `layout.title` | `Your move vs {opponent}` |
 | `layout.subtitle` | `{source} · {tcLabel}` |
 | `layout.body` | `{recent moves}\n{n} games awaiting your move\nUpdated {time of last refresh}` (shown when the pin is selected, GL-5) |
-| `layout.tinyIcon` | `system://images/ALARM_CLOCK` (A-19) |
+| `layout.tinyIcon` | `app://images/CHESS_KNIGHT` for the pin and reminders (A-19) |
 | `reminders` | For each enabled offset of 1 d / 1 h / 10 min whose time is still in the future: `genericReminder` with title `Chess move due` |
 
-- After each refresh, `timeline.js` computes the target `(key, deadline, enabled reminders)`.
+- After each refresh, `timeline.js` computes the target `(key, deadline, enabled reminders, icon)`.
   It calls `insertTimelinePin` only when the target differs from the last inserted one, which
   is kept in localStorage.
 - It calls `deleteTimelinePin` when there is no target or pins are disabled.
@@ -1465,7 +1469,7 @@ items have been updated to reflect the delivered behavior.
 | O-3 | Confirm whether `XMLHttpRequest.setRequestHeader('User-Agent', …)` is honored by the Android and iOS Pebble apps. If not, use the `X-Requested-With` / app identifier convention documented by the APIs. | API-6 |
 | O-4 | Verify SAN replay behavior with representative PGNs on both mobile platforms | R-3 |
 | O-5 | **Closed.** Release memory measured for all seven targets; aplite slot cap is 16 games (§12.4) | R-5 |
-| O-6 | Confirm `system://images/ALARM_CLOCK` renders as expected on current firmware | GL-5 |
+| O-6 | Confirm the published knight icon renders in local timeline pins on current mobile apps and firmware | GL-5 |
 | O-7 | **Closed.** App Glance template syntax and slice limit build and run in the emulator | GL-1 |
 | O-8 | Confirm on hardware that the gabbro board corners and the 4 px ring read cleanly, and that the yellow and red backgrounds keep the red check square distinct | A-12, A-18, A-20 |
 | O-9 | Check that chess.com brand guidelines permit naming the service in the store listing and settings page | BAS-3 |
