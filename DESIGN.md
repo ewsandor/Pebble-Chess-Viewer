@@ -188,12 +188,19 @@ Only ES2015 syntax is accepted. Modern libraries using ES2020 syntax (`?.`, `??`
 lowered before bundling (A-2). The JavaScript engines of the current Pebble mobile apps are not
 documented, so ES2015 is the safe target.
 
-### 3.4 ⚠️ No incremental XHR in PKJS (API-7)
+### 3.4 ⚠️ No compatible documented Lichess socket transport (API-7)
 
-The PKJS `XMLHttpRequest` documentation does not define incremental `onprogress` or
-`readyState 3` delivery. The emulator runtime (pypkjs) moves directly from readyState 1 to 4.
-A never-closing NDJSON stream (lichess `/api/stream/game/{id}`) therefore never delivers data
-through a documented interface. This drives amendment A-4.
+Lichess exposes [`GET /api/stream/game/{id}`](https://github.com/lichess-org/api/blob/master/doc/specs/tags/games/api-stream-game-id.yaml)
+as a long-lived HTTP stream of NDJSON messages, not as a WebSocket endpoint. It is public,
+but ongoing games are delayed by three moves and no more than eight game streams may be open
+from one IP. PebbleKit JS [documents WebSocket support on iOS and Android](https://developer.repebble.com/guides/communication/using-pebblekit-js/),
+but its `XMLHttpRequest` API does not define incremental `onprogress` or `readyState 3`
+delivery; the emulator moves directly from readyState 1 to 4.
+Consequently, PKJS has no documented way to consume this Lichess stream: its documented
+WebSocket transport and Lichess's documented HTTP transport are incompatible. No documented
+or publicly tracked near-term support for a compatible transport was identified during this
+review. Keep polling; do not expose an experimental Clay option until a supported transport
+exists. This drives amendment A-4.
 
 ### 3.5 Timeline from PKJS (GL-2, GL-4)
 
@@ -226,7 +233,7 @@ REQUIREMENTS.md.
 | A-1 | **Farewell To King is not used.** The watch holds no chess logic and only renders a pre-computed board. Chess logic runs on the phone. | DEP-3 | §3.1: 40–52 KB of code against 24/64 KB budgets. Phone-side logic removes the barrier on every platform. |
 | A-2 | **A first-party SAN replay in `position.js` is used; chess.js is not shipped.** During implementation, esbuild could not lower the pinned chess.js 1.4.x bundle to ES2015 because it contains BigInt literals in hash initialization. The design's implementation-time fallback was therefore used; there is no runtime switch. The parser handles the PGN mainline, standard moves and castling, and accepts a full move highlight only when replayed piece placement matches the supplied FEN. Chess960 castling, ambiguous or unsupported moves, and mismatched replays degrade to destination-only highlighting (§7.1). | DEP-1 | The required ES2015 output cannot contain BigInt syntax. A bounded first-party parser avoids a runtime compatibility dependency and retains safe per-game fallback behavior. |
 | A-3 | lichess is accessed **anonymously only**. Personal API tokens are deferred (§18). | API-3 | The public export provides `lastMoveAt`, `daysPerTurn`, `lastMove`, `lastFen` and SAN moves. That is sufficient for exact correspondence deadlines. |
-| A-4 | **v1 uses polling only; no streaming.** Streaming for live lichess games stays a best-effort future item, pending a documented incremental-XHR mechanism. | API-7, API-8 | §3.4. Correspondence games, the primary use case, change rarely. One-minute polling meets the need. |
+| A-4 | **v1 uses polling only; no socket streaming.** Streaming for live lichess games is deferred (won't do for now): Lichess provides an HTTP NDJSON stream, while PKJS documents WebSockets but does not guarantee incremental XHR delivery. There is no compatible documented transport for an experimental Clay option. Revisit if either API provides a compatible documented interface. | API-7, API-8 | §3.4. Correspondence games, the primary use case, change rarely. One-minute polling meets the need. |
 | A-5 | **Correspondence games are required. Live games are best effort.** Live lichess games are shown with polled data (3–60 s server delay) and a locally extrapolated clock. chess.com live games cannot be shown, because the public API does not list them. | API-1 | chess.com `/games` returns Daily games only. |
 | A-6 | **aplite is kept with limited support**: no App Glance, a smaller slot capacity, and the same feature set otherwise. It may be dropped if the measured footprint exceeds the budget (R-5). | HW-2 | With A-1, the estimated footprint fits in 24 KB. |
 | A-7 | The "next expiring game" for the App Glance and timeline pin considers **only games where it is the user's turn**. | GL-1, GL-2 | The user can act only on those deadlines. |
@@ -1486,7 +1493,7 @@ items have been updated to reflect the delivered behavior.
 |---|---|
 | Additional chess services and arbitrary FEN endpoints | New `src/pkjs/sources/*.js` adapter producing the normalized record (§7.3); `FLAGS` source bits reserve values 2–3 |
 | Optional lichess personal token (exact live clocks via `/api/account/playing`) | `sources/lichess.js` alternate path; Clay password field |
-| Streaming for live lichess games | `net.js` stream adapter, once incremental XHR is documented (A-4) |
+| Streaming for live lichess games | Revisit if Lichess documents a compatible WebSocket endpoint or PKJS documents incremental HTTP response delivery (A-4) |
 | Open the game on the phone | Not supported by the SDK today. Would use an AppMessage-triggered `Pebble.openURL` if permitted. |
 | Move entry / voice | Requires OAuth and write APIs; out of scope |
 | Additional accounts | Source adapters keyed by (service, user); `FLAGS` gains an account index |
@@ -1499,10 +1506,12 @@ items have been updated to reflect the delivered behavior.
 ## 19. References
 
 1. Pebble developer documentation — https://developer.repebble.com (Guides: AppMessage,
-   PebbleKit JS, App Glance, Timeline, Manifest v2 permissions, Round displays, Best Practices).
+   PebbleKit JS, Networking, App Glance, Timeline, Manifest v2 permissions, Round displays,
+   Best Practices).
 2. Pebble Iconography Style Guide — https://github.com/pebble-dev/iconography/blob/master/STYLE-GUIDE.md
 3. chess.com Published-Data API — https://support.chess.com/en/articles/9650547-what-is-the-pubapi-and-how-do-i-use-it
-4. lichess.org API — https://lichess.org/api
+4. lichess.org API — https://lichess.org/api, including the
+   [game stream endpoint](https://github.com/lichess-org/api/blob/master/doc/specs/tags/games/api-stream-game-id.yaml).
 5. chess.js — https://github.com/jhlywa/chess.js
 6. `@rebble/clay` — https://github.com/pebble-dev/clay
 7. Wikimedia Commons, SVG chess pieces — https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces
