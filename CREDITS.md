@@ -8,8 +8,9 @@
   Copyright © 2006 Colin M. L. Burnett. They are licensed under the
   [BSD 3-Clause License](LICENSES/BSD-3-Clause-Cburnett.txt).
 
-- The SVG artwork was rasterized, palette-adjusted, and arranged into the 16 px and
-  20 px sprite sheets in `resources/images/`.
+- The board pieces are redrawn with straight, pixel-aligned segments and rasterized
+  into the 16 px and 20 px sprite sheets in `resources/images/`. The knight also
+  forms the app and store icons; the menu and timeline artwork is similarly redrawn.
 
 ## Libraries
 

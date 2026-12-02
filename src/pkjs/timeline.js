@@ -3,6 +3,7 @@
 const store = require('./store');
 
 const PIN_ID = 'chessviewer-next';
+const PIN_ICON = 'app://images/CHESS_KNIGHT';
 const REMINDERS = [
   {key: 'remind1d', offset: 86400, title: 'Chess move due in 1 day'},
   {key: 'remind1h', offset: 3600, title: 'Chess move due in 1 hour'},
@@ -50,7 +51,7 @@ function makePin(game, games, settings) {
       layout: {
         type: 'genericReminder',
         title: reminder.title,
-        tinyIcon: 'system://images/ALARM_CLOCK'
+        tinyIcon: PIN_ICON
       }
     };
   });
@@ -68,7 +69,7 @@ function makePin(game, games, settings) {
       title: 'Your move vs ' + game.opponent,
       subtitle: game.tcLabel,
       body: bodyParts.join('\n') + '\nUpdated ' + new Date(now * 1000).toISOString(),
-      tinyIcon: 'system://images/ALARM_CLOCK',
+      tinyIcon: PIN_ICON,
       lastUpdated: new Date(now * 1000).toISOString()
     },
     reminders: reminders
@@ -87,7 +88,8 @@ function sync(games, settings) {
     });
   }
   const target = {key: game.key, deadline: game.deadline, enabled: settings.pinEnable,
-    remind1d: settings.remind1d, remind1h: settings.remind1h, remind10m: settings.remind10m};
+    remind1d: settings.remind1d, remind1h: settings.remind1h, remind10m: settings.remind10m,
+    icon: PIN_ICON};
   if (JSON.stringify(target) === JSON.stringify(previous)) return Promise.resolve();
   return callPinApi('insertTimelinePin', makePin(game, games, settings)).then(function() {
     store.savePinTarget(target);
