@@ -110,7 +110,8 @@ function setLastModified(url, value) {
 }
 
 function getHttpCache(url) {
-  return readJson(HTTP_CACHE_KEY, {})[url] || null;
+  const cache = readJson(HTTP_CACHE_KEY, {});
+  return Object.prototype.hasOwnProperty.call(cache, url) ? cache[url] : null;
 }
 
 function setHttpCache(url, response) {

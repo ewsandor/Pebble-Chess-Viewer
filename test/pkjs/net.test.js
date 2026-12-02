@@ -53,6 +53,13 @@ test('honors freshness, validators, missing bodies, and retry-after', async func
     assert.equal(requests[2].headers['If-None-Match'], undefined);
     replies.push({status: 304}, {status: 200, body: 'recovered'});
     assert.equal((await net.request('https://example.test/missing')).body, 'recovered');
+    replies.push({status: 200, body: '', headers: {'Cache-Control': 'max-age=10', ETag: 'empty'}});
+    assert.equal((await net.request('https://example.test/empty')).body, '');
+    assert.equal((await net.request('https://example.test/empty')).body, '');
+    time += 10000;
+    replies.push({status: 304});
+    assert.equal((await net.request('https://example.test/empty')).body, '');
+    assert.equal(requests[requests.length - 1].headers['If-None-Match'], 'empty');
     replies.push({status: 429, headers: {'Retry-After': '120'}});
     await assert.rejects(net.request('https://example.test/limited'), function(error) {
       return error.code === 'RATE_LIMIT' && error.retryAfter === 120000;
