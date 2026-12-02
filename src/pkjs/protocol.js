@@ -122,7 +122,8 @@ function sendSettings(settings) {
   const modes = (settings.modeMoves ? 1 : 0) |
     (settings.modeClocks ? 2 : 0) |
     (settings.modeRatings ? 4 : 0) |
-    (settings.modeSource ? 8 : 0);
+    (settings.modeSource ? 8 : 0) |
+    (settings.modeWallClock ? 16 : 0);
   return sendWithRetry({
     MSG: MESSAGE.SETTINGS,
     THEME: Number(settings.theme) || 0,

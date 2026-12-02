@@ -47,6 +47,7 @@ function normalizeSettings(raw) {
     modeClocks: value('MODE_CLOCKS', settings.modeClocks) !== false,
     modeRatings: value('MODE_RATINGS', settings.modeRatings) !== false,
     modeSource: value('MODE_SOURCE', settings.modeSource) !== false,
+    modeWallClock: value('MODE_WALL_CLOCK', settings.modeWallClock) !== false,
     pinEnable: value('PIN_ENABLE', settings.pinEnable) !== false,
     remind1d: value('REMIND_1D', settings.remind1d) !== false,
     remind1h: value('REMIND_1H', settings.remind1h) !== false,

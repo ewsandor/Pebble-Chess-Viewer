@@ -6,6 +6,24 @@ const customClay = require('../../src/pkjs/custom-clay');
 const clayConfig = require('../../src/pkjs/config.json');
 const clayUtils = require('@rebble/clay/src/scripts/lib/utils');
 
+test('status bar screens have their own section and distinct clock toggles', function() {
+  const section = clayConfig.find(function(item) {
+    return item.items && item.items.some(function(child) {
+      return child.type === 'heading' && child.defaultValue === 'Status bar';
+    });
+  });
+  assert.ok(section);
+  assert.ok(section.items.some(function(item) { return item.type === 'text' && item.defaultValue; }));
+  const toggles = section.items.filter(function(item) { return item.type === 'toggle'; });
+  assert.deepEqual(toggles.map(function(item) { return item.messageKey; }),
+    ['MODE_MOVES', 'MODE_CLOCKS', 'MODE_RATINGS', 'MODE_SOURCE', 'MODE_WALL_CLOCK']);
+  assert.equal(toggles.find(function(item) { return item.messageKey === 'MODE_CLOCKS'; }).label,
+    'Game clocks');
+  const wallClock = toggles.find(function(item) { return item.messageKey === 'MODE_WALL_CLOCK'; });
+  assert.equal(wallClock.label, 'Wall clock');
+  assert.equal(wallClock.defaultValue, true);
+});
+
 test('Clay offers animations only on devices with animated navigation', function() {
   const animation = clayConfig.flatMap(function(section) {
     return section.items || [];

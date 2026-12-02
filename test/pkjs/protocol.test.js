@@ -5,6 +5,34 @@ const test = require('node:test');
 const protocol = require('../../src/pkjs/protocol');
 const store = require('../../src/pkjs/store');
 
+test('wall clock defaults on for existing settings and can be disabled independently', async function() {
+  const data = {};
+  global.localStorage = {
+    getItem: function(key) { return data[key] || null; },
+    setItem: function(key, value) { data[key] = value; }
+  };
+  const payloads = [];
+  global.Pebble = {
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  try {
+    data['chess-viewer-settings'] = JSON.stringify({modeClocks: false});
+    assert.equal(store.loadSettings().modeWallClock, true);
+    await protocol.sendSettings(store.loadSettings());
+    store.saveSettings(Object.assign({}, store.loadSettings(), {modeWallClock: false}));
+    assert.equal(store.loadSettings().modeWallClock, false);
+    await protocol.sendSettings(store.loadSettings());
+    delete data['chess-viewer-settings'];
+    data['clay-settings'] = JSON.stringify({MODE_WALL_CLOCK: {value: false}});
+    assert.equal(store.loadSettings().modeWallClock, false);
+    await protocol.sendSettings(store.DEFAULTS);
+    assert.deepEqual(payloads.map(function(payload) { return payload.STATUS_MODES; }), [29, 13, 31]);
+  } finally {
+    delete global.localStorage;
+    delete global.Pebble;
+  }
+});
+
 test('animation settings default on, survive storage, and encode disabled explicitly', async function() {
   const data = {};
   global.localStorage = {
