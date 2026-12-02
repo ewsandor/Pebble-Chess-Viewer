@@ -42,6 +42,7 @@ function normalizeSettings(raw) {
     ccUser: String(value('CC_USER', settings.ccUser) || '').trim(),
     liUser: String(value('LI_USER', settings.liUser) || '').trim(),
     theme: theme >= 0 && theme <= 3 ? theme : 0,
+    animations: value('ANIMATIONS', settings.animations) !== false,
     modeMoves: value('MODE_MOVES', settings.modeMoves) !== false,
     modeClocks: value('MODE_CLOCKS', settings.modeClocks) !== false,
     modeRatings: value('MODE_RATINGS', settings.modeRatings) !== false,

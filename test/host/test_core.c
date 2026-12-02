@@ -4,12 +4,55 @@
 #include "core/game_model.h"
 #include "core/l10n.h"
 #include "core/move_format.h"
+#include "core/settings.h"
 #include "core/time_format.h"
 #include "ui/glance.h"
 
 static size_t s_glance_count;
 static char s_glance_subtitle[150];
 static time_t s_glance_expiration;
+static bool s_persist_exists[6];
+static int32_t s_persist_values[6];
+
+bool persist_exists(uint32_t key) {
+  assert(key < 6);
+  return s_persist_exists[key];
+}
+
+int32_t persist_read_int(uint32_t key) {
+  assert(key < 6);
+  return s_persist_values[key];
+}
+
+bool persist_read_bool(uint32_t key) {
+  return persist_read_int(key) != 0;
+}
+
+int persist_write_int(uint32_t key, int32_t value) {
+  assert(key < 6);
+  s_persist_exists[key] = true;
+  s_persist_values[key] = value;
+  return sizeof(value);
+}
+
+int persist_write_bool(uint32_t key, bool value) {
+  return persist_write_int(key, value);
+}
+
+static void test_animation_settings(void) {
+  settings_init();
+  assert(settings_animations());
+  settings_set_animations(false);
+  settings_init();
+  assert(!settings_animations());
+  settings_set_animations(true);
+  settings_init();
+  assert(settings_animations());
+  // Existing settings without the new key must retain the enabled default.
+  s_persist_exists[5] = false;
+  settings_init();
+  assert(settings_animations());
+}
 
 void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
                        void *context) {
@@ -176,6 +219,7 @@ static void test_localization(void) {
 }
 
 int main(void) {
+  test_animation_settings();
   test_game_model();
   test_time_format();
   test_clocks();

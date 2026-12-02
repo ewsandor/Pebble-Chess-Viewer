@@ -888,9 +888,14 @@ period.
 | Back | Exit app | Return to main | Exit app |
 
 **Transitions.**
-- Game transitions use a 200 ms `PropertyAnimation` that offsets the single custom drawing
-  layer vertically. The newly selected game slides in from the opposite edge, which matches the
-  Pebble list idiom for Up and Down.
+- Game transitions use two synchronized 200 ms frame animations. A temporary layer redraws
+  a copy of the outgoing game and status while the newly selected game slides in from the
+  opposite edge. Both layers share the piece sprites; no framebuffer copy is allocated.
+  The temporary layer is released on completion or cancellation. Aplite switches immediately
+  to conserve RAM, as do other platforms if transition allocation fails.
+- Clay's Display section offers an Animations toggle on non-Aplite devices, enabled
+  by default and persisted on the watch. Turning it off disables slides and bounces
+  and cancels any current transition. Aplite does not animate navigation.
 - At either end of the list, a 6 px, 150 ms bounce (out and back) signals the end of content.
 - If games were truncated (A-13), reaching the end also shows the notice
   "{N} more games not shown" for 2 s.

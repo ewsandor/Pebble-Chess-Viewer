@@ -3,6 +3,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const customClay = require('../../src/pkjs/custom-clay');
+const clayConfig = require('../../src/pkjs/config.json');
+const clayUtils = require('@rebble/clay/src/scripts/lib/utils');
+
+test('Clay offers animations only on devices with animated navigation', function() {
+  const animation = clayConfig.flatMap(function(section) {
+    return section.items || [];
+  }).find(function(item) { return item.messageKey === 'ANIMATIONS'; });
+  for (const platform of ['aplite', 'basalt', 'chalk', 'diorite', 'emery', 'flint', 'gabbro']) {
+    assert.equal(clayUtils.includesCapability({
+      platform: platform, firmware: {major: 4, minor: 9}
+    }, animation.capabilities), platform !== 'aplite');
+  }
+});
 
 test('reminders follow the timeline toggle without losing their selections', function() {
   let enabled = false;

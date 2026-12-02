@@ -40,6 +40,8 @@ Save. Internet permission explanations are separate for each service.
 Lichess access is anonymous; no account token is required.
 Reminder controls are hidden when the timeline pin is disabled; their selections
 are preserved. The App Glance includes only games awaiting your move.
+On devices other than Aplite, the Display section includes an Animations toggle
+(enabled by default). Disable it for immediate game changes without end-of-list bounces.
 
 ## Controls
 

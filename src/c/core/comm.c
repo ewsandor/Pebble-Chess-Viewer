@@ -154,6 +154,10 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
     case MSG_SETTINGS: {
       const Tuple *theme = dict_find(iterator, MESSAGE_KEY_THEME);
       const Tuple *modes = dict_find(iterator, MESSAGE_KEY_STATUS_MODES);
+      const Tuple *animations = dict_find(iterator, MESSAGE_KEY_ANIMATIONS);
+      if (animations) {
+        settings_set_animations(animations->value->uint8 != 0);
+      }
       if (theme && modes) {
         settings_apply(theme->value->uint8, modes->value->uint8);
         main_window_data_changed();

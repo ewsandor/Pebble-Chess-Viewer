@@ -4,13 +4,16 @@
 #define PERSIST_THEME 2
 #define PERSIST_MODES 3
 #define PERSIST_STATUS_MODE 4
+#define PERSIST_ANIMATIONS 5
 #define DEFAULT_MODES (STATUS_MODE_MOVES | STATUS_MODE_CLOCKS | STATUS_MODE_RATINGS | STATUS_MODE_SOURCE)
 
 static uint8_t s_theme;
 static uint8_t s_modes = DEFAULT_MODES;
 static uint8_t s_status_mode;
+static bool s_animations = true;
 
 void settings_init(void) {
+  s_animations = !persist_exists(PERSIST_ANIMATIONS) || persist_read_bool(PERSIST_ANIMATIONS);
   if (persist_exists(PERSIST_VERSION) && persist_read_int(PERSIST_VERSION) == 1) {
     s_theme = persist_read_int(PERSIST_THEME);
     s_modes = persist_read_int(PERSIST_MODES);
@@ -61,5 +64,21 @@ void settings_set_status_mode(uint8_t mode) {
   if (s_status_mode != mode) {
     s_status_mode = mode;
     persist_write_int(PERSIST_STATUS_MODE, s_status_mode);
+  }
+
+}
+
+bool settings_animations(void) {
+#if defined(PBL_PLATFORM_APLITE)
+  return false;
+#else
+  return s_animations;
+#endif
+}
+
+void settings_set_animations(bool enabled) {
+  if (s_animations != enabled) {
+    s_animations = enabled;
+    persist_write_bool(PERSIST_ANIMATIONS, enabled);
   }
 }

@@ -126,7 +126,8 @@ function sendSettings(settings) {
   return sendWithRetry({
     MSG: MESSAGE.SETTINGS,
     THEME: Number(settings.theme) || 0,
-    STATUS_MODES: modes
+    STATUS_MODES: modes,
+    ANIMATIONS: settings.animations !== false ? 1 : 0
   }, 1);
 }
 
