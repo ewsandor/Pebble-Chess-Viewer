@@ -78,16 +78,14 @@ function normalizeGame(game, username, ended) {
 
     if (correspondence && lastMoveAt) {
       deadline = Math.floor(lastMoveAt / 1000 + period);
-    } else if (game.clock && Array.isArray(game.clocks)) {
-      const now = Math.floor(Date.now() / 1000);
-      const elapsed = Math.max(0, (Date.now() - lastMoveAt) / 1000);
+    } else if (game.clock && Array.isArray(game.clocks) && lastMoveAt) {
       const sideToMoveWhite = fields[1] === 'w';
       const rawWhite = Number(game.clocks[0]) / 100;
       const rawBlack = Number(game.clocks[1]) / 100;
-      userClock = Math.max(0, (userWhite ? rawWhite : rawBlack) - elapsed);
-      opponentClock = Math.max(0, (userWhite ? rawBlack : rawWhite));
+      userClock = Math.max(0, userWhite ? rawWhite : rawBlack);
+      opponentClock = Math.max(0, userWhite ? rawBlack : rawWhite);
       const activeClock = sideToMoveWhite ? rawWhite : rawBlack;
-      deadline = now + Math.max(0, activeClock - elapsed);
+      deadline = Math.floor(lastMoveAt / 1000 + Math.max(0, activeClock));
       flags |= 16;
     } else if (!ended && !correspondence) {
       flags |= 32;

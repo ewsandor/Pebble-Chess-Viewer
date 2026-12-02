@@ -121,6 +121,30 @@ test('normalizes a lichess correspondence game and trusts its UCI last move', fu
   assert.equal(game.opponent, 'Alice');
 });
 
+test('normalizes live clocks consistently across polls for either player', function() {
+  const raw = {
+    id: 'live', variant: 'standard', lastFen: afterE4Fen, moves: '1. e4',
+    lastMoveAt: 1890000000123, clock: {limit: 600, increment: 0},
+    clocks: [55000, 48000],
+    players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
+  };
+  const originalNow = Date.now;
+  try {
+    Date.now = function() { return raw.lastMoveAt + 5000; };
+    const alice = lichess.normalizeGame(raw, 'Alice', false);
+    const bob = lichess.normalizeGame(raw, 'Bob', false);
+    Date.now = function() { return raw.lastMoveAt + 60000; };
+    assert.deepEqual(lichess.normalizeGame(raw, 'Alice', false), alice);
+    assert.equal(alice.deadline, Math.floor(raw.lastMoveAt / 1000) + 480);
+    assert.equal(alice.userClock, 550);
+    assert.equal(alice.opponentClock, 480);
+    assert.equal(bob.userClock, 480);
+    assert.equal(bob.opponentClock, 550);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test('supports Chess960 and maps lichess king-to-rook castling to the king destination', function() {
   const game = lichess.normalizeGame({
     id: '960abc',

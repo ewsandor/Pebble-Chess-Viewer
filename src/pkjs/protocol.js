@@ -161,23 +161,26 @@ function syncGames(games, total) {
   const operations = [];
 
   visible.forEach(function(game) {
-    const id = hashKey(game.key);
-    const fingerprint = JSON.stringify(game);
-    current[id] = fingerprint;
-    if (sent[id] !== fingerprint) {
-      operations.push(function() {
-        return sendWithRetry(upsertPayload(game), 1).then(function() {
-          sent[id] = fingerprint;
-        });
-      });
-    }
+    current[hashKey(game.key)] = true;
   });
-
   Object.keys(sent).forEach(function(id) {
     if (!current[id]) {
       operations.push(function() {
         return sendWithRetry({MSG: MESSAGE.GAME_REMOVE, GAME_ID: Number(id)}, 1).then(function() {
           delete sent[id];
+        });
+      });
+    }
+  });
+
+  visible.forEach(function(game) {
+    const id = hashKey(game.key);
+    const payload = upsertPayload(game);
+    const fingerprint = JSON.stringify(payload);
+    if (sent[id] !== fingerprint) {
+      operations.push(function() {
+        return sendWithRetry(payload, 1).then(function() {
+          sent[id] = fingerprint;
         });
       });
     }
@@ -211,6 +214,10 @@ module.exports = {
   hashKey: hashKey,
   setCapacity: setCapacity,
   getCapacity: getCapacity,
+  reset: function() {
+    sent = {};
+    lastOrder = '';
+  },
   sendSettings: sendSettings,
   sendStatus: sendStatus,
   syncGames: syncGames,

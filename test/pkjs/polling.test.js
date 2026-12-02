@@ -1,0 +1,76 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+test('polls active games promptly while respecting each source cooldown', async function() {
+  const data = {
+    'chess-viewer-settings': JSON.stringify({ccUser: 'alice', liUser: 'alice'}),
+    'chess-viewer-games-v1': JSON.stringify({
+      chesscom: [{key: 'cc', userToMove: false}], lichess: []
+    })
+  };
+  const listeners = {};
+  const timers = [];
+  global.localStorage = {
+    getItem: function(key) { return data[key] || null; },
+    setItem: function(key, value) { data[key] = value; }
+  };
+  global.Pebble = {
+    addEventListener: function(name, callback) { listeners[name] = callback; },
+    sendAppMessage: function(payload, success) { success(); }
+  };
+  const clayPath = require.resolve('@rebble/clay');
+  require.cache[clayPath] = {id: clayPath, filename: clayPath, loaded: true,
+    exports: function() {}};
+  const chesscom = require('../../src/pkjs/sources/chesscom');
+  const lichess = require('../../src/pkjs/sources/lichess');
+  const timeline = require('../../src/pkjs/timeline');
+  const originalCC = chesscom.fetchGames;
+  const originalLI = lichess.fetchGames;
+  const originalTimeline = timeline.sync;
+  const originalTimeout = global.setTimeout;
+  const originalClear = global.clearTimeout;
+  const originalNow = Date.now;
+  let time = 1000000;
+  let ccCalls = 0;
+  let liCalls = 0;
+  try {
+    Date.now = function() { return time; };
+    global.setTimeout = function(callback, delay) {
+      const timer = {callback: callback, delay: delay};
+      timers.push(timer);
+      return timer;
+    };
+    global.clearTimeout = function() {};
+    chesscom.fetchGames = function() {
+      ccCalls++;
+      return Promise.reject({code: 'RATE_LIMIT', retryAfter: 120000});
+    };
+    lichess.fetchGames = function() { liCalls++; return Promise.resolve([]); };
+    timeline.sync = function() { return Promise.resolve(); };
+    const app = require('../../src/pkjs/index');
+    assert.equal(app.nextPollDelay(), 10000);
+    listeners.appmessage({payload: {MSG: 1, PROTO: 1, CAPACITY: 1}});
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 1);
+    assert.equal(liCalls, 1);
+    assert.equal(timers[timers.length - 1].delay, 10000);
+    time += 10000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 1);
+    assert.equal(liCalls, 2);
+  } finally {
+    chesscom.fetchGames = originalCC;
+    lichess.fetchGames = originalLI;
+    timeline.sync = originalTimeline;
+    global.setTimeout = originalTimeout;
+    global.clearTimeout = originalClear;
+    Date.now = originalNow;
+    delete require.cache[clayPath];
+    delete require.cache[require.resolve('../../src/pkjs/index')];
+    delete global.localStorage;
+    delete global.Pebble;
+  }
+});

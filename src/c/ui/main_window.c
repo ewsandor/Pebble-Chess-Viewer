@@ -669,6 +669,7 @@ static void prv_show_count_notice(void) {
     app_timer_cancel(s_notice_timer);
   }
   s_notice_timer = app_timer_register(2000, prv_clear_notice, NULL);
+  prv_schedule_clock();
 }
 
 static void prv_transition_stopped(Animation *animation, bool finished, void *context) {

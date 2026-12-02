@@ -149,15 +149,16 @@ function fillRatings(games, username) {
   const now = Date.now();
   return Promise.all(names.map(function(name) {
     const cached = opponentStats[name];
-    if (name !== self && cached && now - cached.at < OPPONENT_STATS_TTL_MS) {
+    if (cached && now - cached.at < (name === self ? 5 * 60 * 1000 : OPPONENT_STATS_TTL_MS)) {
       stats[name] = cached.stats;
       return null;
     }
     const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(name) + '/stats';
     return net.request(url).then(function(response) {
       stats[name] = net.parseJson(response);
-      if (name !== self) opponentStats[name] = {at: now, stats: stats[name]};
+      opponentStats[name] = {at: now, stats: stats[name]};
     }).catch(function(error) {
+      if (error.code === 'RATE_LIMIT') throw error;
       console.warn('Unable to fetch Chess.com ratings for ' + name + ': ' + (error.code || error.message));
     });
   })).then(function() {
@@ -187,6 +188,7 @@ function fetchGames(username, includeArchive) {
     const urls = [monthUrl(username, now), monthUrl(username, previous)];
     return Promise.all(urls.map(function(archiveUrl) {
       return net.request(archiveUrl).then(parseGames).catch(function(error) {
+        if (error.code === 'RATE_LIMIT') throw error;
         console.warn('Unable to fetch Chess.com archive: ' + error.code);
         return [];
       });

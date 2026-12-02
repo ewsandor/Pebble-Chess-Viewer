@@ -26,6 +26,7 @@ let finishedPending = true;
 let forcePending = false;
 let sourcePauseUntil = {chesscom: 0, lichess: 0};
 let sourceBackoff = {chesscom: 0, lichess: 0};
+let sourceInterval = {chesscom: 0, lichess: 0};
 let lastForcedRefresh = 0;
 let lastRefreshHadErrors = false;
 let fixtureGames = null;
@@ -110,6 +111,7 @@ function onHello(payload) {
     return;
   }
   connected = true;
+  protocol.reset();
   protocol.setCapacity(payload.CAPACITY);
   protocol.sendSettings(settings).then(function() {
     if (fixtureGames) {
@@ -142,7 +144,8 @@ function errorCode(error) {
 function recoverableSourceError(source, error) {
   const code = errorCode(error);
   if (code === 'RATE_LIMIT') {
-    sourcePauseUntil[source] = Date.now() + 60000;
+    sourceInterval[source] = Math.min(300000, Math.max(30000, sourceInterval[source] * 2));
+    sourcePauseUntil[source] = Date.now() + Math.max(60000, Number(error.retryAfter) || 0);
     sourceBackoff[source] = 0;
   } else {
     sourceBackoff[source] = Math.min(sourceBackoff[source] + 1, 3);
@@ -184,19 +187,19 @@ function requestSource(source) {
   if (Date.now() < sourcePauseUntil[source]) return Promise.resolve();
   if (source === 'chesscom') {
     return chesscom.fetchGames(settings.ccUser, archivePending).then(function(games) {
-      cachedGames.chesscom = mergeSourceGames('chesscom', games);
       archivePending = false;
+      cachedGames.chesscom = mergeSourceGames('chesscom', games);
       sourceBackoff.chesscom = 0;
-      sourcePauseUntil.chesscom = 0;
+      sourcePauseUntil.chesscom = Date.now() + sourceInterval.chesscom;
     }).catch(function(error) {
       recoverableSourceError('chesscom', error);
     });
   }
   return lichess.fetchGames(settings.liUser, finishedPending).then(function(games) {
-    cachedGames.lichess = mergeSourceGames('lichess', games);
     finishedPending = false;
+    cachedGames.lichess = mergeSourceGames('lichess', games);
     sourceBackoff.lichess = 0;
-    sourcePauseUntil.lichess = 0;
+    sourcePauseUntil.lichess = Date.now() + sourceInterval.lichess;
   }).catch(function(error) {
     recoverableSourceError('lichess', error);
   });
@@ -207,11 +210,11 @@ function nextPollDelay() {
   const fast = all.some(function(game) {
     return !game.ended && (game.live || !game.userToMove);
   });
-  const regular = fast ? 60000 : 300000;
+  const regular = fast ? 10000 : 60000;
   const pauses = ['chesscom', 'lichess'].filter(sourceIsConfigured).map(function(source) {
     return Math.max(0, sourcePauseUntil[source] - Date.now());
   });
-  const remainingPause = pauses.length ? Math.max.apply(Math, pauses) : 0;
+  const remainingPause = pauses.length ? Math.min.apply(Math, pauses) : 0;
   return Math.max(regular, remainingPause);
 }
 
