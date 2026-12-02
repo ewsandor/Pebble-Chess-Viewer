@@ -51,5 +51,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: chess-viewer-pbw
-          path: build/pebble-chess-viewer.pbw
+          path: build/Pebble-Chess-Viewer.pbw
           if-no-files-found: error
