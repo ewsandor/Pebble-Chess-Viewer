@@ -28,5 +28,10 @@ void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *
 AppGlanceResult app_glance_add_slice(AppGlanceReloadSession *session, AppGlanceSlice slice);
 
 uint32_t heap_bytes_free(void);
+bool persist_exists(uint32_t key);
+int32_t persist_read_int(uint32_t key);
+bool persist_read_bool(uint32_t key);
+int persist_write_int(uint32_t key, int32_t value);
+int persist_write_bool(uint32_t key, bool value);
 
 #endif

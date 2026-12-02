@@ -18,6 +18,15 @@
 static Window *s_window;
 static Layer *s_layer;
 static Animation *s_transition;
+#if !defined(PBL_PLATFORM_APLITE)
+static Layer *s_outgoing_layer;
+typedef struct {
+  Game game;
+  uint8_t status_mode;
+  char notice[48];
+  uint16_t more_games;
+} OutgoingScreen;
+#endif
 static GBitmap *s_piece_sheet;
 static GBitmap *s_pieces[12];
 #if !defined(PBL_COLOR)
@@ -294,7 +303,8 @@ static void prv_draw_moves(GContext *ctx, const Game *game, GFont font, GRect re
   graphics_draw_text(ctx, moves, font, rect, GTextOverflowModeWordWrap, alignment, NULL);
 }
 
-static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds) {
+static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
+                            uint8_t status_mode, const char *notice) {
   const Theme *theme = theme_get();
   const int32_t remaining = prv_remaining(game);
   const bool no_clock = !game || (game->flags & (GAME_FLAG_ENDED | GAME_FLAG_NO_CLOCK));
@@ -327,10 +337,10 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds) {
     graphics_context_set_text_color(ctx, theme->neutral_fg);
   }
 
-  const uint8_t mode = (s_status_mode == 3 && !prv_has_ratings(game)) ? 0 : s_status_mode;
-  if (s_notice[0]) {
+  const uint8_t mode = (status_mode == 3 && !prv_has_ratings(game)) ? 0 : status_mode;
+  if (notice[0]) {
     graphics_context_set_text_color(ctx, color ? GColorWhite : GColorBlack);
-    prv_draw_centered(ctx, s_notice, font, status_rect, GTextAlignmentCenter);
+    prv_draw_centered(ctx, notice, font, status_rect, GTextAlignmentCenter);
     return;
   }
 
@@ -495,30 +505,75 @@ static void prv_draw_message(GContext *ctx, GRect bounds) {
                      GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
 }
 
-static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
-  const GRect bounds = layer_get_bounds(layer);
-  const Game *game = game_model_get(game_model_selected());
-  if (s_show_message) {
-    prv_draw_message(ctx, bounds);
-    return;
-  }
+static void prv_draw_game(GContext *ctx, const Game *game, GRect bounds,
+                          uint8_t status_mode, const char *notice, uint16_t more_games) {
   const UrgencyColors colors = theme_urgency(prv_urgency(game));
   graphics_context_set_fill_color(ctx, colors.bg);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-  if (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w < 200 && s_details && game) {
-    prv_draw_details(ctx, game, bounds);
-    return;
-  }
-  prv_draw_status(ctx, game, bounds);
+  prv_draw_status(ctx, game, bounds, status_mode, notice);
   prv_draw_board(ctx, game, bounds);
-  if (game_model_total() > game_model_count() && game_model_selected() == game_model_count() - 1) {
+  if (more_games) {
     char text[32];
-    snprintf(text, sizeof(text), "%u %s", game_model_total() - game_model_count(), l10n(STR_MORE_GAMES));
+    snprintf(text, sizeof(text), "%u %s", more_games, l10n(STR_MORE_GAMES));
     graphics_context_set_text_color(ctx, GColorWhite);
     prv_draw_centered(ctx, text, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                       GRect(0, bounds.size.h - 20, bounds.size.w, 20), GTextAlignmentCenter);
   }
 }
+
+static uint16_t prv_more_games(void) {
+  return game_model_total() > game_model_count() &&
+         game_model_selected() == game_model_count() - 1 ?
+         game_model_total() - game_model_count() : 0;
+}
+
+static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
+  const GRect bounds = layer_get_bounds(layer);
+  const Game *game = game_model_get(game_model_selected());
+  if (s_show_message) {
+    prv_draw_message(ctx, bounds);
+  } else if (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w < 200 && s_details && game) {
+    graphics_context_set_fill_color(ctx, theme_urgency(prv_urgency(game)).bg);
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+    prv_draw_details(ctx, game, bounds);
+  } else {
+    prv_draw_game(ctx, game, bounds, s_status_mode, s_notice, prv_more_games());
+  }
+}
+
+#if !defined(PBL_PLATFORM_APLITE)
+static void prv_outgoing_update_proc(Layer *layer, GContext *ctx) {
+  const OutgoingScreen *screen = layer_get_data(layer);
+  prv_draw_game(ctx, &screen->game, layer_get_bounds(layer),
+                screen->status_mode, screen->notice, screen->more_games);
+}
+
+static void prv_clear_outgoing(void) {
+  if (s_outgoing_layer) {
+    layer_destroy(s_outgoing_layer);
+    s_outgoing_layer = NULL;
+  }
+}
+
+static void prv_capture_outgoing(void) {
+  const Game *game = game_model_get(game_model_selected());
+  if (!game || s_show_message) {
+    return;
+  }
+  s_outgoing_layer = layer_create_with_data(layer_get_frame(s_layer), sizeof(OutgoingScreen));
+  if (!s_outgoing_layer) {
+    CV_LOG_WARNING("Unable to retain outgoing screen; skipping slide");
+    return;
+  }
+  OutgoingScreen *screen = layer_get_data(s_outgoing_layer);
+  screen->game = *game;
+  screen->status_mode = s_status_mode;
+  snprintf(screen->notice, sizeof(screen->notice), "%s", s_notice);
+  screen->more_games = prv_more_games();
+  layer_set_update_proc(s_outgoing_layer, prv_outgoing_update_proc);
+  layer_insert_below_sibling(s_outgoing_layer, s_layer);
+}
+#endif
 
 static void prv_tick(struct tm *tick_time, TimeUnits units_changed) {
   (void)tick_time;
@@ -560,14 +615,21 @@ static void prv_transition_stopped(Animation *animation, bool finished, void *co
   (void)context;
   if (s_transition == animation) {
     s_transition = NULL;
+#if !defined(PBL_PLATFORM_APLITE)
+    prv_clear_outgoing();
+#endif
+    if (s_layer) {
+      layer_set_frame(s_layer, layer_get_bounds(window_get_root_layer(s_window)));
+      layer_mark_dirty(s_layer);
+    }
   }
   animation_destroy(animation);
 }
 
-static PropertyAnimation *prv_create_frame_animation(GRect from, GRect to,
+static PropertyAnimation *prv_create_frame_animation(Layer *layer, GRect from, GRect to,
                                                       uint32_t duration,
                                                       AnimationCurve curve) {
-  PropertyAnimation *property = property_animation_create_layer_frame(s_layer, &from, &to);
+  PropertyAnimation *property = property_animation_create_layer_frame(layer, &from, &to);
   if (!property) {
     return NULL;
   }
@@ -600,16 +662,16 @@ static bool prv_schedule_transition(Animation *animation) {
 }
 
 static void prv_bounce(int direction) {
-  if (!s_layer || s_transition) {
+  if (!s_layer || s_transition || !settings_animations()) {
     return;
   }
   const GRect base = layer_get_frame(s_layer);
   GRect offset = base;
   offset.origin.y -= direction * 6;
   PropertyAnimation *out = prv_create_frame_animation(
-      base, offset, 75, AnimationCurveEaseOut);
+      s_layer, base, offset, 75, AnimationCurveEaseOut);
   PropertyAnimation *back = prv_create_frame_animation(
-      offset, base, 75, AnimationCurveEaseIn);
+      s_layer, offset, base, 75, AnimationCurveEaseIn);
   if (!out || !back) {
     if (out) animation_destroy((Animation *)out);
     if (back) animation_destroy((Animation *)back);
@@ -630,27 +692,44 @@ static void prv_bounce(int direction) {
 }
 
 static void prv_slide(int direction) {
-  if (!s_layer || s_transition) {
+#if !defined(PBL_PLATFORM_APLITE)
+  if (!s_outgoing_layer) {
     return;
   }
   const GRect target = layer_get_frame(s_layer);
   GRect start = target;
   start.origin.y += direction * layer_get_bounds(s_layer).size.h;
-  layer_set_frame(s_layer, start);
-  layer_mark_dirty(s_layer);
+  GRect end = target;
+  end.origin.y -= direction * target.size.h;
   PropertyAnimation *slide = prv_create_frame_animation(
-      start, target, 200, AnimationCurveEaseOut);
-  if (!slide) {
-    layer_set_frame(s_layer, target);
-    layer_mark_dirty(s_layer);
+      s_layer, start, target, 200, AnimationCurveEaseOut);
+  PropertyAnimation *out = prv_create_frame_animation(
+      s_outgoing_layer, target, end, 200, AnimationCurveEaseOut);
+  if (!slide || !out) {
+    if (slide) animation_destroy((Animation *)slide);
+    if (out) animation_destroy((Animation *)out);
+    prv_clear_outgoing();
     CV_LOG_WARNING("Unable to create game transition");
     return;
   }
-  if (!prv_schedule_transition((Animation *)slide)) {
+  Animation *spawn = animation_spawn_create((Animation *)slide, (Animation *)out, NULL);
+  if (!spawn) {
+    animation_destroy((Animation *)slide);
+    animation_destroy((Animation *)out);
+    prv_clear_outgoing();
+    CV_LOG_WARNING("Unable to create game transition group");
+    return;
+  }
+  layer_set_frame(s_layer, start);
+  if (!prv_schedule_transition(spawn)) {
+    prv_clear_outgoing();
     layer_set_frame(s_layer, target);
     layer_mark_dirty(s_layer);
     CV_LOG_WARNING("Unable to schedule game transition");
   }
+#else
+  (void)direction;
+#endif
 }
 
 static void prv_move_selection(int direction) {
@@ -671,6 +750,11 @@ static void prv_move_selection(int direction) {
     prv_bounce(direction);
     return;
   }
+#if !defined(PBL_PLATFORM_APLITE)
+  if (settings_animations()) {
+    prv_capture_outgoing();
+  }
+#endif
   game_model_select(next);
   s_status_mode = settings_status_mode();
   prv_slide(direction);
@@ -837,6 +921,9 @@ void main_window_deinit(void) {
 }
 
 void main_window_data_changed(void) {
+  if (s_transition && !settings_animations()) {
+    animation_unschedule(s_transition);
+  }
   if (game_model_count()) {
     s_show_message = false;
     s_message_title[0] = '\0';

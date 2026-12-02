@@ -28,6 +28,13 @@
         "defaultValue": "Display"
       },
       {
+        "type": "toggle",
+        "messageKey": "ANIMATIONS",
+        "label": "Animations",
+        "defaultValue": true,
+        "capabilities": ["NOT_PLATFORM_APLITE"]
+      },
+      {
         "type": "select",
         "messageKey": "THEME",
         "label": "Board theme",

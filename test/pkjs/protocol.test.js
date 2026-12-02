@@ -3,6 +3,34 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const protocol = require('../../src/pkjs/protocol');
+const store = require('../../src/pkjs/store');
+
+test('animation settings default on, survive storage, and encode disabled explicitly', async function() {
+  const data = {};
+  global.localStorage = {
+    getItem: function(key) { return data[key] || null; },
+    setItem: function(key, value) { data[key] = value; }
+  };
+  const payloads = [];
+  global.Pebble = {
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  try {
+    assert.equal(store.loadSettings().animations, true);
+    data['clay-settings'] = JSON.stringify({ANIMATIONS: {value: false}});
+    assert.equal(store.loadSettings().animations, false);
+    store.saveSettings(Object.assign({}, store.DEFAULTS, {animations: false}));
+    const disabled = store.loadSettings();
+    assert.equal(disabled.animations, false);
+    await protocol.sendSettings(disabled);
+    await protocol.sendSettings(store.DEFAULTS);
+    await protocol.sendSettings({});
+    assert.deepEqual(payloads.map(function(payload) { return payload.ANIMATIONS; }), [0, 1, 1]);
+  } finally {
+    delete global.localStorage;
+    delete global.Pebble;
+  }
+});
 
 test('keeps game identifiers in the positive signed 32-bit range', function() {
   const id = protocol.hashKey('lichess:fixture-live');

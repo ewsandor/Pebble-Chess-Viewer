@@ -67,7 +67,8 @@
       "PIN_ENABLE",
       "REMIND_1D",
       "REMIND_1H",
-      "REMIND_10M"
+      "REMIND_10M",
+      "ANIMATIONS"
     ],
     "usesPermissions": [
       {
