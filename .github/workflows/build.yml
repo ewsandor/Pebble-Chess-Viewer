@@ -128,7 +128,9 @@ jobs:
         run: |
           test "$BUILD" = success
           test "$HOST" = success
-          test "$SCREENSHOTS" = success
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$SCREENSHOTS" = success
+          fi
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -153,6 +155,7 @@ jobs:
           generate_release_notes: true
 
   store-screenshots:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, host-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
