@@ -49,7 +49,7 @@ jobs:
       - name: Prepare release artifact
         run: |
           mkdir -p dist
-          cp build/pebble-chess-viewer.pbw "dist/Pebble-Chess-Viewer-${{ steps.meta.outputs.version }}.pbw"
+          cp build/Pebble-Chess-Viewer.pbw "dist/Pebble-Chess-Viewer-${{ steps.meta.outputs.version }}.pbw"
 
       - name: Build debug mode
         run: pebble build -- --mode=debug
