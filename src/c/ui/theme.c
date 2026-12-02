@@ -10,7 +10,9 @@
   .piece_white = GColorWhite, \
   .piece_black = GColorBlack, \
   .board_outline = PBL_IF_COLOR_ELSE(GColorBlack, GColorBlack), \
-  .urgency_ok = { PBL_IF_COLOR_ELSE(dark, GColorWhite), GColorWhite, GColorWhite }, \
+  .urgency_ok = { PBL_IF_COLOR_ELSE(dark, GColorWhite), \
+                  PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack), \
+                  PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack) }, \
   .urgency_warn = { PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite), \
                     PBL_IF_COLOR_ELSE(GColorBlack, GColorBlack), \
                     PBL_IF_COLOR_ELSE(GColorDarkGreen, GColorBlack) }, \

@@ -20,7 +20,10 @@ def apply_build_variant(ctx):
         if not hasattr(env, 'PROJECT_INFO'):
             continue
         project_info = dict(env.PROJECT_INFO)
-        display_name = 'Chess Viewer Fixtures' if mode == 'fixtures' else 'Chess Viewer Debug'
+        display_name = {
+            'fixtures': 'Chess Viewer Fixtures',
+            'store': 'Chess Viewer Store Capture',
+        }.get(mode, 'Chess Viewer Debug')
         project_info.update({
             'name': 'chess-viewer-' + mode,
             'uuid': DEBUG_UUID,
@@ -33,6 +36,8 @@ def apply_build_variant(ctx):
         env.append_value('CFLAGS', ['-Og', '-g'])
         if mode == 'fixtures':
             env.append_value('DEFINES', ['CHESSVIEWER_FIXTURES=1'])
+        if mode == 'store':
+            env.append_value('DEFINES', ['CHESSVIEWER_STORE_CAPTURE=1'])
 
     ctx.env.BUNDLE_NAME = 'chess-viewer-' + mode + '.pbw'
 
@@ -40,8 +45,8 @@ def apply_build_variant(ctx):
 def options(ctx):
     ctx.load('pebble_sdk')
     ctx.add_option('--mode', dest='mode', default='release',
-                   choices=('release', 'debug', 'fixtures'),
-                   help='Build mode: release, debug, or fixtures')
+                   choices=('release', 'debug', 'fixtures', 'store'),
+                   help='Build mode: release, debug, fixtures, or store')
 
 
 def configure(ctx):
@@ -87,9 +92,10 @@ def build(ctx):
                             'src/pkjs/**/*.json',
                             'src/common/**/*.js'])
     excluded = {
-        'release': ('debug-entry.js', 'fixture-entry.js', 'fixtures.js'),
-        'debug': ('fixture-entry.js', 'fixtures.js'),
-        'fixtures': ('debug-entry.js',),
+        'release': ('debug-entry.js', 'fixture-entry.js', 'store-entry.js', 'fixtures.js'),
+        'debug': ('fixture-entry.js', 'store-entry.js', 'fixtures.js'),
+        'fixtures': ('debug-entry.js', 'store-entry.js'),
+        'store': ('debug-entry.js', 'fixture-entry.js', 'fixtures.js'),
     }.get(mode, ())
     js = [source for source in js if source.name not in excluded]
 
@@ -99,4 +105,5 @@ def build(ctx):
                    js_entry_file={
                        'debug': 'src/pkjs/debug-entry.js',
                        'fixtures': 'src/pkjs/fixture-entry.js',
+                       'store': 'src/pkjs/store-entry.js',
                    }.get(mode, 'src/pkjs/index.js'))
