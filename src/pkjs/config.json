@@ -50,6 +50,7 @@
   },
   {
     "type": "section",
+    "capabilities": ["NOT_PLATFORM_CHALK"],
     "items": [
       {
         "type": "heading",
@@ -57,7 +58,7 @@
       },
       {
         "type": "text",
-        "defaultValue": "Choose which screens appear when cycling the status bar. Chalk shows game details instead."
+        "defaultValue": "Choose which screens appear when cycling the status bar."
       },
       {
         "type": "toggle",

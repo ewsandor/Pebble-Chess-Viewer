@@ -13,7 +13,15 @@ test('status bar screens have their own section and distinct clock toggles', fun
     });
   });
   assert.ok(section);
-  assert.ok(section.items.some(function(item) { return item.type === 'text' && item.defaultValue; }));
+  assert.equal(section.type, 'section');
+  assert.deepEqual(section.capabilities, ['NOT_PLATFORM_CHALK']);
+  for (const platform of ['aplite', 'basalt', 'chalk', 'diorite', 'emery', 'flint', 'gabbro']) {
+    assert.equal(clayUtils.includesCapability({
+      platform: platform, firmware: {major: 4, minor: 9}
+    }, section.capabilities), platform !== 'chalk');
+  }
+  assert.equal(section.items.find(function(item) { return item.type === 'text'; }).defaultValue,
+    'Choose which screens appear when cycling the status bar.');
   const toggles = section.items.filter(function(item) { return item.type === 'toggle'; });
   assert.deepEqual(toggles.map(function(item) { return item.messageKey; }),
     ['MODE_MOVES', 'MODE_CLOCKS', 'MODE_RATINGS', 'MODE_SOURCE', 'MODE_WALL_CLOCK']);
