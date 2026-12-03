@@ -54,6 +54,17 @@ static void test_animation_settings(void) {
   assert(settings_animations());
 }
 
+static void test_wall_clock_settings(void) {
+  settings_apply(THEME_TOURNAMENT, STATUS_MODE_WALL_CLOCK | STATUS_MODE_MOVES);
+  settings_set_status_mode(5);
+  settings_init();
+  assert(settings_modes() == (STATUS_MODE_WALL_CLOCK | STATUS_MODE_MOVES));
+  assert(settings_status_mode() == 5);
+  settings_apply(THEME_TOURNAMENT, STATUS_MODE_MOVES);
+  settings_init();
+  assert(settings_modes() == STATUS_MODE_MOVES);
+}
+
 void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
                        void *context) {
   s_glance_count = 0;
@@ -228,6 +239,7 @@ static void test_localization(void) {
 
 int main(void) {
   test_animation_settings();
+  test_wall_clock_settings();
   test_game_model();
   test_time_format();
   test_clocks();

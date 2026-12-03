@@ -69,6 +69,8 @@ Reminder controls are hidden when the timeline pin is disabled; their selections
 are preserved. The App Glance includes only games awaiting your move.
 On devices other than Aplite, the Display section includes an Animations toggle
 (enabled by default). Disable it for immediate game changes without end-of-list bounces.
+On devices other than Chalk, the Status bar section selects the screens available
+when cycling, including game clocks and the watch's local wall clock.
 
 While the app is open, the phone checks for changes every 10 seconds when an
 opponent can move or a live game is active, and every minute otherwise. Server

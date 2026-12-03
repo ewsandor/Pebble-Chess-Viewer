@@ -45,6 +45,20 @@
           {"label": "Black & White", "value": "2"},
           {"label": "XBoard", "value": "3"}
         ]
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "capabilities": ["NOT_PLATFORM_CHALK"],
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Status bar"
+      },
+      {
+        "type": "text",
+        "defaultValue": "Choose which screens appear when cycling the status bar."
       },
       {
         "type": "toggle",
@@ -55,7 +69,7 @@
       {
         "type": "toggle",
         "messageKey": "MODE_CLOCKS",
-        "label": "Clocks",
+        "label": "Game clocks",
         "defaultValue": true
       },
       {
@@ -68,6 +82,12 @@
         "type": "toggle",
         "messageKey": "MODE_SOURCE",
         "label": "Game source",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "MODE_WALL_CLOCK",
+        "label": "Wall clock",
         "defaultValue": true
       }
     ]

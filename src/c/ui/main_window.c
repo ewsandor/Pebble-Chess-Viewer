@@ -253,13 +253,14 @@ static void prv_format_rating(char *buffer, size_t size, int16_t rating) {
 #if !defined(PBL_PLATFORM_CHALK)
 static uint8_t prv_next_mode(uint8_t current, const Game *game) {
   const uint8_t modes = settings_modes();
-  for (uint8_t i = 1; i <= 4; i++) {
-    const uint8_t candidate = (current + i) % 5;
+  for (uint8_t i = 1; i <= 5; i++) {
+    const uint8_t candidate = (current + i) % 6;
     if (candidate == 0 ||
         (candidate == 1 && (modes & STATUS_MODE_MOVES)) ||
         (candidate == 2 && (modes & STATUS_MODE_CLOCKS)) ||
         (candidate == 3 && (modes & STATUS_MODE_RATINGS) && prv_has_ratings(game)) ||
-        (candidate == 4 && (modes & STATUS_MODE_SOURCE))) {
+        (candidate == 4 && (modes & STATUS_MODE_SOURCE)) ||
+        (candidate == 5 && (modes & STATUS_MODE_WALL_CLOCK))) {
       return candidate;
     }
   }
@@ -338,7 +339,9 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
     graphics_context_set_text_color(ctx, theme->neutral_fg);
   }
 
-  const uint8_t mode = (status_mode == 3 && !prv_has_ratings(game)) ? 0 : status_mode;
+  const uint8_t mode = ((status_mode == 3 && !prv_has_ratings(game)) ||
+                        (status_mode == 5 && !(settings_modes() & STATUS_MODE_WALL_CLOCK))) ?
+                       0 : status_mode;
   if (notice[0]) {
     graphics_context_set_text_color(ctx, color ? GColorWhite : GColorBlack);
     prv_draw_centered(ctx, notice, font, status_rect, GTextAlignmentCenter);
@@ -409,6 +412,10 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
                       GTextAlignmentCenter);
   } else if (mode == 4) {
     prv_draw_centered(ctx, game->tc_label, font, status_rect, GTextAlignmentCenter);
+  } else if (mode == 5) {
+    char time_text[20];
+    clock_copy_time_string(time_text, sizeof(time_text));
+    prv_draw_centered(ctx, time_text, font, status_rect, GTextAlignmentCenter);
   } else {
     char time_text[20];
     const int16_t split = status_rect.size.w * 2 / 3;
