@@ -70,8 +70,6 @@ static void test_visible_clocks(void) {
   Game game = {0};
   game.deadline = 1000;
   const uint8_t wall = STATUS_MODE_WALL_CLOCK;
-  assert(clock_schedule_wall_delay(120, 0) == 60000);
-  assert(clock_schedule_wall_delay(179, 250) == 750);
   assert(clock_schedule_visible(&game, 5, wall, false, false, false, false) == VISIBLE_CLOCK_WALL);
   game.flags = GAME_FLAG_ENDED;
   assert(clock_schedule_visible(&game, 5, wall, false, false, false, false) == VISIBLE_CLOCK_WALL);
@@ -90,6 +88,40 @@ static void test_visible_clocks(void) {
   assert(clock_schedule_visible(&game, 2, wall, false, false, false, false) == VISIBLE_CLOCK_GAME);
   assert(clock_schedule_visible(&game, 5, wall, false, false, true, false) == VISIBLE_CLOCK_GAME);
   assert(clock_schedule_visible(&game, 5, wall, false, true, true, true) == VISIBLE_CLOCK_GAME);
+}
+
+static void test_indicator_scheduling(void) {
+  Game game = {0};
+  game.deadline = 400000;
+  game.period = 400000;
+  game.flags = GAME_FLAG_USER_TO_MOVE;
+  const uint8_t wall = STATUS_MODE_WALL_CLOCK;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 20000);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 1) == 19999);
+  assert(clock_schedule_indicators(&game, 5, wall, false, false, false, 20000) == 20000);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 299999) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 300000) == 60000);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 360000) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 299999) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 299999) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, true, false, false, 0) == 0);
+  game.flags = 0;
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 20000);
+  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0) == 20000);
+  game.ratings[0] = 1000;
+  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 4, wall, false, false, false, 0) == 0);
+  game.flags = GAME_FLAG_ENDED;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
+  game.flags = GAME_FLAG_NO_CLOCK;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
+  game.flags = 0;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 400000) == 0);
+  game.period = 0;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
 }
 
 void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
@@ -268,6 +300,7 @@ int main(void) {
   test_animation_settings();
   test_wall_clock_settings();
   test_visible_clocks();
+  test_indicator_scheduling();
   test_game_model();
   test_time_format();
   test_clocks();

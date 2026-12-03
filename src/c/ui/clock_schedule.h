@@ -11,4 +11,5 @@ typedef enum {
 uint8_t clock_schedule_status_mode(uint8_t mode, const Game *game, uint8_t settings_modes);
 VisibleClock clock_schedule_visible(const Game *game, uint8_t mode, uint8_t settings_modes,
                                     bool message, bool notice, bool small_round, bool details);
-uint32_t clock_schedule_wall_delay(int32_t now, uint16_t millis);
+int32_t clock_schedule_indicators(const Game *game, uint8_t mode, uint8_t settings_modes,
+                                  bool message, bool notice, bool details, int32_t now);

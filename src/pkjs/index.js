@@ -224,10 +224,10 @@ function requestSource(source) {
 
 function nextPollDelay() {
   const all = cachedGames.chesscom.concat(cachedGames.lichess);
-  const fast = all.some(function(game) {
-    return !game.ended && (game.live || !game.userToMove);
+  const live = all.some(function(game) {
+    return !game.ended && game.live;
   });
-  const regular = fast ? 10000 : 60000;
+  const regular = live ? 5000 : 10000;
   const pauses = ['chesscom', 'lichess'].filter(sourceIsConfigured).map(function(source) {
     return Math.max(0, sourcePauseUntil[source] - Date.now());
   });

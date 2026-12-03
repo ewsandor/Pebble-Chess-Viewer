@@ -72,10 +72,10 @@ On devices other than Aplite, the Display section includes an Animations toggle
 On devices other than Chalk, the Status bar section selects the screens available
 when cycling, including game clocks and the watch's local wall clock.
 
-While the app is open, the phone checks for changes every 10 seconds when an
-opponent can move or a live game is active, and every minute otherwise. Server
-cache lifetimes and rate limits can extend these intervals. Chess.com's public
-API exposes ongoing daily games, not live-game positions; Lichess delays public
+While the app is open, the phone checks for changes every 5 seconds when a
+live game is active and every 10 seconds otherwise, including when waiting for
+new games. Server cache lifetimes and rate limits can extend these intervals.
+Chess.com's public API exposes ongoing daily games, not live-game positions; Lichess delays public
 ongoing-game exports by 3–60 seconds. A manual refresh also respects cooldowns.
 
 ## Controls

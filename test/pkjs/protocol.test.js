@@ -123,3 +123,42 @@ test('only transfers changed watch payloads and resynchronizes a new watch sessi
     delete global.Pebble;
   }
 });
+
+test('ignores the running live clock snapshot but transfers meaningful game changes', async function() {
+  const payloads = [];
+  global.Pebble = {
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  try {
+    protocol.reset();
+    protocol.setCapacity(1);
+    let game = {key: 'live:1', board: new Array(32).fill(0), flags: 18,
+      deadline: 1200, userClock: 100, opponentClock: 200, opponent: 'Alice'};
+    await protocol.syncGames([game], 1);
+    payloads.length = 0;
+    game = Object.assign({}, game, {userClock: 90});
+    await protocol.syncGames([game], 1);
+    assert.equal(payloads.length, 0);
+    game = Object.assign({}, game, {opponentClock: 190});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {flags: 16, deadline: 1300});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {opponentClock: 180});
+    await protocol.syncGames([game], 1);
+    assert.equal(payloads.length, 0);
+    game = Object.assign({}, game, {deadline: 1301});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {flags: 20, result: '1-0'});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+  } finally {
+    protocol.reset();
+    delete global.Pebble;
+  }
+});

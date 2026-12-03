@@ -36,6 +36,7 @@ static GBitmap *s_piece_masks[12];
 #endif
 static AppTimer *s_notice_timer;
 static AppTimer *s_clock_timer;
+static bool s_wall_clock_subscribed;
 static char s_message_title[40];
 static char s_message_body[120];
 static char s_notice[48];
@@ -596,6 +597,13 @@ static void prv_capture_outgoing(void) {
 
 static void prv_schedule_clock(void);
 
+static void prv_wall_clock_tick(struct tm *tick_time, TimeUnits units_changed) {
+  (void)tick_time;
+  (void)units_changed;
+  if (s_layer) layer_mark_dirty(s_layer);
+  prv_schedule_clock();
+}
+
 static void prv_clock_changed(void *context) {
   (void)context;
   s_clock_timer = NULL;
@@ -617,41 +625,47 @@ static void prv_schedule_clock(void) {
   const uint8_t mode = clock_schedule_status_mode(s_status_mode, game, modes);
   const VisibleClock visible = clock_schedule_visible(game, mode, modes, s_show_message,
                                                        s_notice[0] != '\0', small_round, details);
-  if (visible == VISIBLE_CLOCK_NONE) return;
+  const bool wall_visible = visible == VISIBLE_CLOCK_WALL;
+  if (wall_visible != s_wall_clock_subscribed) {
+    if (wall_visible) tick_timer_service_subscribe(MINUTE_UNIT, prv_wall_clock_tick);
+    else tick_timer_service_unsubscribe();
+    s_wall_clock_subscribed = wall_visible;
+  }
 
   time_t now;
   uint16_t millis;
   time_ms(&now, &millis);
-  if (visible == VISIBLE_CLOCK_WALL) {
-    s_clock_timer = app_timer_register(clock_schedule_wall_delay((int32_t)now, millis),
-                                       prv_clock_changed, NULL);
-    return;
+  int32_t delay = clock_schedule_indicators(game, mode, modes, s_show_message,
+                                             s_notice[0] != '\0', details, (int32_t)now);
+  if (visible == VISIBLE_CLOCK_GAME) {
+    const int32_t remaining = game->deadline - (int32_t)now;
+    const bool bold = prv_user_to_move(game);
+    const bool large = bounds.size.w >= 200;
+    const GFont font = fonts_get_system_font(details ? FONT_KEY_GOTHIC_14 :
+        (large ? (bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18) :
+                 (bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14)));
+    int16_t width = bounds.size.w;
+    char prefix[30] = "";
+    if (details) {
+      width -= 24;
+      snprintf(prefix, sizeof(prefix), "%s", bold ? "Your move: " : "Opponent: ");
+    } else if (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 && mode == 0) {
+      width = 136;
+      snprintf(prefix, sizeof(prefix), "%s ", game->opponent);
+    } else if (!small_round && mode == 2) {
+      width = (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 ? 136 : width) / 2 - 4;
+    } else if (!small_round) {
+      width -= width * 2 / 3;
+    }
+    char text[64], formatted[20];
+    time_format_remaining(remaining, TIME_FORMAT_FULL, formatted, sizeof(formatted));
+    snprintf(text, sizeof(text), "%s%s", prefix, formatted);
+    const TimeFormatStyle style = prv_fits(text, font, width) ? TIME_FORMAT_FULL : TIME_FORMAT_SHORT;
+    const int32_t text_delay = time_format_next_change(remaining, style);
+    if (text_delay > 0 && (!delay || text_delay < delay)) delay = text_delay;
   }
-  const int32_t remaining = game->deadline - (int32_t)now;
-  const bool bold = prv_user_to_move(game);
-  const bool large = bounds.size.w >= 200;
-  const GFont font = fonts_get_system_font(details ? FONT_KEY_GOTHIC_14 :
-      (large ? (bold ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18) :
-               (bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14)));
-  int16_t width = bounds.size.w;
-  char prefix[30] = "";
-  if (details) {
-    width -= 24;
-    snprintf(prefix, sizeof(prefix), "%s", bold ? "Your move: " : "Opponent: ");
-  } else if (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 && mode == 0) {
-    width = 136;
-    snprintf(prefix, sizeof(prefix), "%s ", game->opponent);
-  } else if (!small_round && mode == 2) {
-    width = (PBL_IF_ROUND_ELSE(true, false) && bounds.size.w >= 240 ? 136 : width) / 2 - 4;
-  } else if (!small_round) {
-    width -= width * 2 / 3;
-  }
-  char text[64], formatted[20];
-  time_format_remaining(remaining, TIME_FORMAT_FULL, formatted, sizeof(formatted));
-  snprintf(text, sizeof(text), "%s%s", prefix, formatted);
-  const TimeFormatStyle style = prv_fits(text, font, width) ? TIME_FORMAT_FULL : TIME_FORMAT_SHORT;
-  const int32_t delay = time_format_next_change(remaining, style);
   if (delay > 0) {
+    if (delay > 4294967) delay = 4294967;
     s_clock_timer = app_timer_register((uint32_t)delay * 1000 - millis,
                                        prv_clock_changed, NULL);
   }
@@ -934,6 +948,10 @@ static void prv_window_load(Window *window) {
 }
 
 static void prv_window_unload(Window *window) {
+  if (s_wall_clock_subscribed) {
+    tick_timer_service_unsubscribe();
+    s_wall_clock_subscribed = false;
+  }
   if (s_clock_timer) {
     app_timer_cancel(s_clock_timer);
     s_clock_timer = NULL;

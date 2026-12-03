@@ -156,6 +156,17 @@ function sendOrder(games, total) {
   });
 }
 
+function gameFingerprint(payload) {
+  if ((payload.FLAGS & 16) && !(payload.FLAGS & 4)) {
+    const clocks = payload.CLOCKS.slice();
+    // The watch computes the running clock from DEADLINE, not this snapshot.
+    const activeOffset = (payload.FLAGS & 2) ? 0 : 4;
+    clocks.fill(0, activeOffset, activeOffset + 4);
+    return JSON.stringify(Object.assign({}, payload, {CLOCKS: clocks}));
+  }
+  return JSON.stringify(payload);
+}
+
 function syncGames(games, total) {
   const visible = games.slice(0, capacity);
   const current = {};
@@ -177,7 +188,7 @@ function syncGames(games, total) {
   visible.forEach(function(game) {
     const id = hashKey(game.key);
     const payload = upsertPayload(game);
-    const fingerprint = JSON.stringify(payload);
+    const fingerprint = gameFingerprint(payload);
     if (sent[id] !== fingerprint) {
       operations.push(function() {
         return sendWithRetry(payload, 1).then(function() {
