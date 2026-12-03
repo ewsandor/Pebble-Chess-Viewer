@@ -105,6 +105,10 @@ static void test_indicator_scheduling(void) {
   assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 299999) == 1);
   assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 299999) == 1);
   assert(clock_schedule_indicators(&game, 1, wall, true, false, false, 0) == 0);
+  game.period = 10000;
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 313599) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 396399) == 1);
+  game.period = 400000;
   game.flags = 0;
   assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 0) == 0);
   assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 0) == 0);
@@ -120,6 +124,10 @@ static void test_indicator_scheduling(void) {
   assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
   game.flags = 0;
   assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 400000) == 0);
+  game.deadline = 101;
+  game.period = 101;
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 5) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 6) == 5);
   game.period = 0;
   assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
 }
