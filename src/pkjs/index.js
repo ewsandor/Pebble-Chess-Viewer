@@ -194,12 +194,19 @@ function requestSource(source) {
   if (!sourceIsConfigured(source)) return Promise.resolve();
   if (Date.now() < sourcePauseUntil[source]) return Promise.resolve();
   if (source === 'chesscom') {
-    return chesscom.fetchGames(settings.ccUser, archivePending).then(function(games) {
-      archivePending = false;
+    let supplementalError = null;
+    return chesscom.fetchGames(settings.ccUser, archivePending, function(error) {
+      supplementalError = error;
+    }).then(function(games) {
+      archivePending = !!supplementalError;
       cachedGames.chesscom = mergeSourceGames('chesscom', games);
-      sourceBackoff.chesscom = 0;
-      sourcePauseUntil.chesscom = Date.now() + sourceInterval.chesscom;
-      sourceInterval.chesscom = Math.floor(sourceInterval.chesscom / 2);
+      if (supplementalError) {
+        recoverableSourceError('chesscom', supplementalError);
+      } else {
+        sourceBackoff.chesscom = 0;
+        sourcePauseUntil.chesscom = Date.now() + sourceInterval.chesscom;
+        sourceInterval.chesscom = Math.floor(sourceInterval.chesscom / 2);
+      }
     }).catch(function(error) {
       recoverableSourceError('chesscom', error);
     });

@@ -12,13 +12,14 @@ test('polls active games promptly while respecting each source cooldown', async 
   };
   const listeners = {};
   const timers = [];
+  const payloads = [];
   global.localStorage = {
     getItem: function(key) { return data[key] || null; },
     setItem: function(key, value) { data[key] = value; }
   };
   global.Pebble = {
     addEventListener: function(name, callback) { listeners[name] = callback; },
-    sendAppMessage: function(payload, success) { success(); }
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
   };
   const clayPath = require.resolve('@rebble/clay');
   require.cache[clayPath] = {id: clayPath, filename: clayPath, loaded: true,
@@ -81,6 +82,23 @@ test('polls active games promptly while respecting each source cooldown', async 
     timers[timers.length - 1].callback();
     await new Promise(function(resolve) { setImmediate(resolve); });
     assert.equal(ccCalls, 4);
+    time += 15000;
+    chesscom.fetchGames = function(username, includeArchive, onRateLimit) {
+      ccCalls++;
+      onRateLimit({code: 'RATE_LIMIT', retryAfter: 120000});
+      return Promise.resolve([{key: 'changed', userToMove: false, board: new Array(32).fill(1)}]);
+    };
+    payloads.length = 0;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 5);
+    assert.ok(payloads.some(function(payload) {
+      return payload.MSG === 3 && payload.BOARD[0] === 1;
+    }));
+    time += 10000;
+    timers[timers.length - 1].callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 5);
   } finally {
     chesscom.fetchGames = originalCC;
     lichess.fetchGames = originalLI;

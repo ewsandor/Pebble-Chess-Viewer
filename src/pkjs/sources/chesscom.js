@@ -133,7 +133,7 @@ function statsRating(stats, category) {
 }
 
 // The active-games endpoint omits ratings, so look them up from each player's stats.
-function fillRatings(games, username) {
+function fillRatings(games, username, onRateLimit) {
   const missing = games.filter(function(game) {
     return !game.userRating || !game.oppRating;
   });
@@ -158,7 +158,11 @@ function fillRatings(games, username) {
       stats[name] = net.parseJson(response);
       opponentStats[name] = {at: now, stats: stats[name]};
     }).catch(function(error) {
-      if (error.code === 'RATE_LIMIT') throw error;
+      if (error.code === 'RATE_LIMIT') {
+        if (!onRateLimit) throw error;
+        onRateLimit(error);
+        return;
+      }
       console.warn('Unable to fetch Chess.com ratings for ' + name + ': ' + (error.code || error.message));
     });
   })).then(function() {
@@ -174,21 +178,29 @@ function fillRatings(games, username) {
   });
 }
 
-function fetchGames(username, includeArchive) {
+function fetchGames(username, includeArchive, onRateLimit) {
   const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games';
+  let limited = false;
+  function recordRateLimit(error) {
+    if (!limited && onRateLimit) onRateLimit(error);
+    limited = true;
+  }
   return net.request(url).then(function(response) {
     return fillRatings(parseGames(response).map(function(game) {
       return normalizeGame(game, username, false);
-    }).filter(Boolean), username);
+    }).filter(Boolean), username, recordRateLimit);
   }).then(function(active) {
-    if (!includeArchive) return active;
+    if (!includeArchive || limited) return active;
 
     const now = new Date();
     const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const urls = [monthUrl(username, now), monthUrl(username, previous)];
     return Promise.all(urls.map(function(archiveUrl) {
       return net.request(archiveUrl).then(parseGames).catch(function(error) {
-        if (error.code === 'RATE_LIMIT') throw error;
+        if (error.code === 'RATE_LIMIT') {
+          recordRateLimit(error);
+          return [];
+        }
         console.warn('Unable to fetch Chess.com archive: ' + error.code);
         return [];
       });

@@ -200,3 +200,43 @@ test('fills missing Chess.com ratings from player stats', function() {
     throw error;
   });
 });
+
+test('preserves active Chess.com games when ratings or archives are rate limited', async function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const active = {
+    url: 'https://www.chess.com/game/daily/901',
+    fen: afterE4Fen,
+    pgn: '1. e4',
+    rules: 'chess',
+    time_control: '1/259200',
+    white: {username: 'RateAlice'},
+    black: {username: 'RateBob'}
+  };
+  const rateLimit = {code: 'RATE_LIMIT', retryAfter: 120000};
+  try {
+    let errors = [];
+    net.request = function(url) {
+      if (url.endsWith('/games')) return Promise.resolve({body: JSON.stringify({games: [active]})});
+      return Promise.reject(rateLimit);
+    };
+    let games = await chesscom.fetchGames('RateAlice', true, function(error) { errors.push(error); });
+    assert.equal(games.length, 1);
+    assert.equal(games[0].key, 'chesscom:901');
+    assert.deepEqual(errors, [rateLimit]);
+
+    active.white.rating = 1200;
+    active.black.rating = 1400;
+    errors = [];
+    net.request = function(url) {
+      if (url.endsWith('/games')) return Promise.resolve({body: JSON.stringify({games: [active]})});
+      return Promise.reject(rateLimit);
+    };
+    games = await chesscom.fetchGames('RateAlice', true, function(error) { errors.push(error); });
+    assert.equal(games.length, 1);
+    assert.equal(games[0].key, 'chesscom:901');
+    assert.deepEqual(errors, [rateLimit]);
+  } finally {
+    net.request = originalRequest;
+  }
+});
