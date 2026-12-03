@@ -240,3 +240,34 @@ test('preserves active Chess.com games when ratings or archives are rate limited
     net.request = originalRequest;
   }
 });
+
+test('preserves ongoing Lichess games when the optional finished request fails', async function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const ongoing = {
+    id: 'ongoing', variant: 'standard', lastFen: afterE4Fen, moves: '1. e4',
+    players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
+  };
+  const failures = [{code: 'RATE_LIMIT', retryAfter: 120000}, {code: 'NETWORK_ERROR'}];
+  try {
+    for (const failure of failures) {
+      const errors = [];
+      net.request = function(url) {
+        return url.indexOf('ongoing=true') >= 0 ?
+          Promise.resolve({body: JSON.stringify(ongoing)}) : Promise.reject(failure);
+      };
+      const games = await lichess.fetchGames('Alice', true, function(error) { errors.push(error); });
+      assert.equal(games.length, 1);
+      assert.equal(games[0].key, 'lichess:ongoing');
+      assert.equal(games[0].fen, afterE4Fen);
+      assert.deepEqual(errors, [failure]);
+    }
+
+    net.request = function() { return Promise.reject(failures[0]); };
+    await assert.rejects(lichess.fetchGames('Alice', true), function(error) {
+      return error === failures[0];
+    });
+  } finally {
+    net.request = originalRequest;
+  }
+});

@@ -211,12 +211,19 @@ function requestSource(source) {
       recoverableSourceError('chesscom', error);
     });
   }
-  return lichess.fetchGames(settings.liUser, finishedPending).then(function(games) {
-    finishedPending = false;
+  let supplementalError = null;
+  return lichess.fetchGames(settings.liUser, finishedPending, function(error) {
+    supplementalError = error;
+  }).then(function(games) {
+    finishedPending = !!supplementalError;
     cachedGames.lichess = mergeSourceGames('lichess', games);
-    sourceBackoff.lichess = 0;
-    sourcePauseUntil.lichess = Date.now() + sourceInterval.lichess;
-    sourceInterval.lichess = Math.floor(sourceInterval.lichess / 2);
+    if (supplementalError) {
+      recoverableSourceError('lichess', supplementalError);
+    } else {
+      sourceBackoff.lichess = 0;
+      sourcePauseUntil.lichess = Date.now() + sourceInterval.lichess;
+      sourceInterval.lichess = Math.floor(sourceInterval.lichess / 2);
+    }
   }).catch(function(error) {
     recoverableSourceError('lichess', error);
   });

@@ -148,7 +148,7 @@ function normalizeGame(game, username, ended) {
   }
 }
 
-function fetchGames(username, includeFinished) {
+function fetchGames(username, includeFinished, onSupplementalError) {
   const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
   const ongoingUrl = base + '?ongoing=true&finished=false&lastFen=true&moves=true&clocks=true&opening=false';
   return net.request(ongoingUrl, {accept: 'application/x-ndjson'}).then(function(response) {
@@ -162,6 +162,12 @@ function fetchGames(username, includeFinished) {
         return normalizeGame(game, username, true);
       }).filter(Boolean);
       return ongoing.concat(ended);
+    }).catch(function(error) {
+      if (onSupplementalError) onSupplementalError(error);
+      if (error.code !== 'RATE_LIMIT') {
+        console.warn('Unable to fetch Lichess finished games: ' + (error.code || error.message));
+      }
+      return ongoing;
     });
   });
 }
