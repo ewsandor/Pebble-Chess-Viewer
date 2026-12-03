@@ -121,6 +121,34 @@ test('normalizes a lichess correspondence game and trusts its UCI last move', fu
   assert.equal(game.opponent, 'Alice');
 });
 
+test('normalizes live clocks consistently across polls for either player', function() {
+  const raw = {
+    id: 'live', variant: 'standard', lastFen: afterE4Fen, moves: '1. e4',
+    lastMoveAt: 1890000000123, clock: {initial: 600, increment: 0},
+    clocks: [59000, 55000, 48000],
+    players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
+  };
+  const originalNow = Date.now;
+  try {
+    Date.now = function() { return raw.lastMoveAt + 5000; };
+    const alice = lichess.normalizeGame(raw, 'Alice', false);
+    const bob = lichess.normalizeGame(raw, 'Bob', false);
+    Date.now = function() { return raw.lastMoveAt + 60000; };
+    assert.deepEqual(lichess.normalizeGame(raw, 'Alice', false), alice);
+    assert.equal(alice.deadline, Math.floor(raw.lastMoveAt / 1000) + 550);
+    assert.equal(alice.userClock, 480);
+    assert.equal(alice.opponentClock, 550);
+    assert.equal(bob.userClock, 550);
+    assert.equal(bob.opponentClock, 480);
+    const firstMove = lichess.normalizeGame(Object.assign({}, raw, {clocks: [59000]}), 'Bob', false);
+    assert.equal(firstMove.userClock, 600);
+    assert.equal(firstMove.opponentClock, 590);
+    assert.equal(firstMove.tcLabel, 'Lichess Live 10');
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test('supports Chess960 and maps lichess king-to-rook castling to the king destination', function() {
   const game = lichess.normalizeGame({
     id: '960abc',
@@ -171,4 +199,75 @@ test('fills missing Chess.com ratings from player stats', function() {
     net.request = originalRequest;
     throw error;
   });
+});
+
+test('preserves active Chess.com games when ratings or archives are rate limited', async function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const active = {
+    url: 'https://www.chess.com/game/daily/901',
+    fen: afterE4Fen,
+    pgn: '1. e4',
+    rules: 'chess',
+    time_control: '1/259200',
+    white: {username: 'RateAlice'},
+    black: {username: 'RateBob'}
+  };
+  const rateLimit = {code: 'RATE_LIMIT', retryAfter: 120000};
+  try {
+    let errors = [];
+    net.request = function(url) {
+      if (url.endsWith('/games')) return Promise.resolve({body: JSON.stringify({games: [active]})});
+      return Promise.reject(rateLimit);
+    };
+    let games = await chesscom.fetchGames('RateAlice', true, function(error) { errors.push(error); });
+    assert.equal(games.length, 1);
+    assert.equal(games[0].key, 'chesscom:901');
+    assert.deepEqual(errors, [rateLimit]);
+
+    active.white.rating = 1200;
+    active.black.rating = 1400;
+    errors = [];
+    net.request = function(url) {
+      if (url.endsWith('/games')) return Promise.resolve({body: JSON.stringify({games: [active]})});
+      return Promise.reject(rateLimit);
+    };
+    games = await chesscom.fetchGames('RateAlice', true, function(error) { errors.push(error); });
+    assert.equal(games.length, 1);
+    assert.equal(games[0].key, 'chesscom:901');
+    assert.deepEqual(errors, [rateLimit]);
+  } finally {
+    net.request = originalRequest;
+  }
+});
+
+test('preserves ongoing Lichess games when the optional finished request fails', async function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const ongoing = {
+    id: 'ongoing', variant: 'standard', lastFen: afterE4Fen, moves: '1. e4',
+    players: {white: {user: {name: 'Alice'}}, black: {user: {name: 'Bob'}}}
+  };
+  const failures = [{code: 'RATE_LIMIT', retryAfter: 120000}, {code: 'NETWORK_ERROR'}];
+  try {
+    for (const failure of failures) {
+      const errors = [];
+      net.request = function(url) {
+        return url.indexOf('ongoing=true') >= 0 ?
+          Promise.resolve({body: JSON.stringify(ongoing)}) : Promise.reject(failure);
+      };
+      const games = await lichess.fetchGames('Alice', true, function(error) { errors.push(error); });
+      assert.equal(games.length, 1);
+      assert.equal(games[0].key, 'lichess:ongoing');
+      assert.equal(games[0].fen, afterE4Fen);
+      assert.deepEqual(errors, [failure]);
+    }
+
+    net.request = function() { return Promise.reject(failures[0]); };
+    await assert.rejects(lichess.fetchGames('Alice', true), function(error) {
+      return error === failures[0];
+    });
+  } finally {
+    net.request = originalRequest;
+  }
 });

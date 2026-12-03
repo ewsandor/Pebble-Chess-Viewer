@@ -14,5 +14,6 @@ cc -std=c99 -Wall -Wextra -Werror \
   "$root/src/c/core/move_format.c" \
   "$root/src/c/core/l10n.c" \
   "$root/src/c/ui/glance.c" \
+  "$root/src/c/ui/clock_schedule.c" \
   -o "$output"
 "$output"

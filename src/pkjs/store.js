@@ -3,6 +3,7 @@
 const STORAGE_KEY = 'chess-viewer-settings';
 const GAMES_KEY = 'chess-viewer-games-v1';
 const ETAG_KEY = 'chess-viewer-etags-v1';
+const MODIFIED_KEY = 'chess-viewer-last-modified-v1';
 const HTTP_CACHE_KEY = 'chess-viewer-http-cache-v1';
 const PIN_KEY = 'chess-viewer-pin-v1';
 
@@ -96,13 +97,29 @@ function setEtag(url, value) {
   return writeJson(ETAG_KEY, etags);
 }
 
+function getLastModified(url) {
+  return readJson(MODIFIED_KEY, {})[url] || '';
+}
+
+function setLastModified(url, value) {
+  const modified = readJson(MODIFIED_KEY, {});
+  if (value) {
+    modified[url] = value;
+  } else {
+    delete modified[url];
+  }
+  return writeJson(MODIFIED_KEY, modified);
+}
+
 function getHttpCache(url) {
-  return readJson(HTTP_CACHE_KEY, {})[url] || null;
+  const cache = readJson(HTTP_CACHE_KEY, {});
+  return Object.prototype.hasOwnProperty.call(cache, url) ? cache[url] : null;
 }
 
 function setHttpCache(url, response) {
   const cache = readJson(HTTP_CACHE_KEY, {});
-  cache[url] = response;
+  if (response === null) delete cache[url];
+  else cache[url] = response;
   return writeJson(HTTP_CACHE_KEY, cache);
 }
 
@@ -138,6 +155,8 @@ module.exports = {
   saveGames: saveGames,
   getEtag: getEtag,
   setEtag: setEtag,
+  getLastModified: getLastModified,
+  setLastModified: setLastModified,
   getHttpCache: getHttpCache,
   setHttpCache: setHttpCache,
   loadPinTarget: loadPinTarget,

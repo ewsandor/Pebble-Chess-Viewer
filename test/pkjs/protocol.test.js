@@ -92,3 +92,73 @@ test('encodes a game payload with bounded strings and little-endian fields', fun
   assert.equal(Buffer.byteLength(payload.OPPONENT, 'utf8') <= 25, true);
   assert.equal(payload.MOVES, '1.e4 1...e5');
 });
+
+test('only transfers changed watch payloads and resynchronizes a new watch session', async function() {
+  const payloads = [];
+  global.Pebble = {
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  try {
+    protocol.reset();
+    protocol.setCapacity(1);
+    const game = {key: 'test:1', board: new Array(32).fill(0), opponent: 'Alice', fen: 'old'};
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3, 5]);
+    payloads.length = 0;
+    await protocol.syncGames([Object.assign({}, game, {fen: 'new', extra: 1})], 1);
+    assert.equal(payloads.length, 0);
+    const moved = Object.assign({}, game, {board: game.board.slice()});
+    moved.board[0] = 1;
+    await protocol.syncGames([moved], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    protocol.reset();
+    await protocol.syncGames([moved], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3, 5]);
+    payloads.length = 0;
+    await protocol.syncGames([Object.assign({}, game, {key: 'test:2'})], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [4, 3, 5]);
+  } finally {
+    protocol.reset();
+    delete global.Pebble;
+  }
+});
+
+test('ignores the running live clock snapshot but transfers meaningful game changes', async function() {
+  const payloads = [];
+  global.Pebble = {
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  try {
+    protocol.reset();
+    protocol.setCapacity(1);
+    let game = {key: 'live:1', board: new Array(32).fill(0), flags: 18,
+      deadline: 1200, userClock: 100, opponentClock: 200, opponent: 'Alice'};
+    await protocol.syncGames([game], 1);
+    payloads.length = 0;
+    game = Object.assign({}, game, {userClock: 90});
+    await protocol.syncGames([game], 1);
+    assert.equal(payloads.length, 0);
+    game = Object.assign({}, game, {opponentClock: 190});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {flags: 16, deadline: 1300});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {opponentClock: 180});
+    await protocol.syncGames([game], 1);
+    assert.equal(payloads.length, 0);
+    game = Object.assign({}, game, {deadline: 1301});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+    payloads.length = 0;
+    game = Object.assign({}, game, {flags: 20, result: '1-0'});
+    await protocol.syncGames([game], 1);
+    assert.deepEqual(payloads.map(function(p) { return p.MSG; }), [3]);
+  } finally {
+    protocol.reset();
+    delete global.Pebble;
+  }
+});
