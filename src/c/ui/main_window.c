@@ -13,6 +13,7 @@
 #include "../core/settings.h"
 #include "../core/time_format.h"
 #include "theme.h"
+#include "clock_schedule.h"
 #include "resource_ids.auto.h"
 
 static Window *s_window;
@@ -339,9 +340,7 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
     graphics_context_set_text_color(ctx, theme->neutral_fg);
   }
 
-  const uint8_t mode = ((status_mode == 3 && !prv_has_ratings(game)) ||
-                        (status_mode == 5 && !(settings_modes() & STATUS_MODE_WALL_CLOCK))) ?
-                       0 : status_mode;
+  const uint8_t mode = clock_schedule_status_mode(status_mode, game, settings_modes());
   if (notice[0]) {
     graphics_context_set_text_color(ctx, color ? GColorWhite : GColorBlack);
     prv_draw_centered(ctx, notice, font, status_rect, GTextAlignmentCenter);
@@ -610,22 +609,24 @@ static void prv_schedule_clock(void) {
     s_clock_timer = NULL;
   }
   const Game *game = game_model_get(game_model_selected());
-  if (!s_layer || s_show_message || !game ||
-      (game->flags & (GAME_FLAG_ENDED | GAME_FLAG_NO_CLOCK)) || !game->deadline) {
-    return;
-  }
-
+  if (!s_layer) return;
   const GRect bounds = layer_get_bounds(s_layer);
   const bool small_round = PBL_IF_ROUND_ELSE(true, false) && bounds.size.w < 200;
   const bool details = small_round && s_details;
-  const uint8_t mode = (s_status_mode == 3 && !prv_has_ratings(game)) ? 0 : s_status_mode;
-  if (!details && (s_notice[0] || (!small_round && mode != 0 && mode != 2))) {
-    return;
-  }
+  const uint8_t modes = settings_modes();
+  const uint8_t mode = clock_schedule_status_mode(s_status_mode, game, modes);
+  const VisibleClock visible = clock_schedule_visible(game, mode, modes, s_show_message,
+                                                       s_notice[0] != '\0', small_round, details);
+  if (visible == VISIBLE_CLOCK_NONE) return;
 
   time_t now;
   uint16_t millis;
   time_ms(&now, &millis);
+  if (visible == VISIBLE_CLOCK_WALL) {
+    s_clock_timer = app_timer_register(clock_schedule_wall_delay((int32_t)now, millis),
+                                       prv_clock_changed, NULL);
+    return;
+  }
   const int32_t remaining = game->deadline - (int32_t)now;
   const bool bold = prv_user_to_move(game);
   const bool large = bounds.size.w >= 200;

@@ -7,6 +7,7 @@
 #include "core/settings.h"
 #include "core/time_format.h"
 #include "ui/glance.h"
+#include "ui/clock_schedule.h"
 
 static size_t s_glance_count;
 static char s_glance_subtitle[150];
@@ -63,6 +64,32 @@ static void test_wall_clock_settings(void) {
   settings_apply(THEME_TOURNAMENT, STATUS_MODE_MOVES);
   settings_init();
   assert(settings_modes() == STATUS_MODE_MOVES);
+}
+
+static void test_visible_clocks(void) {
+  Game game = {0};
+  game.deadline = 1000;
+  const uint8_t wall = STATUS_MODE_WALL_CLOCK;
+  assert(clock_schedule_wall_delay(120, 0) == 60000);
+  assert(clock_schedule_wall_delay(179, 250) == 750);
+  assert(clock_schedule_visible(&game, 5, wall, false, false, false, false) == VISIBLE_CLOCK_WALL);
+  game.flags = GAME_FLAG_ENDED;
+  assert(clock_schedule_visible(&game, 5, wall, false, false, false, false) == VISIBLE_CLOCK_WALL);
+  game.flags = GAME_FLAG_NO_CLOCK;
+  assert(clock_schedule_visible(&game, 5, wall, false, false, false, false) == VISIBLE_CLOCK_WALL);
+  assert(clock_schedule_visible(&game, 5, wall, false, true, false, false) == VISIBLE_CLOCK_NONE);
+  assert(clock_schedule_visible(&game, 5, wall, true, false, false, false) == VISIBLE_CLOCK_NONE);
+  assert(clock_schedule_visible(NULL, 5, wall, false, false, false, false) == VISIBLE_CLOCK_NONE);
+  assert(clock_schedule_visible(&game, 5, 0, false, false, false, false) == VISIBLE_CLOCK_NONE);
+  game.flags = 0;
+  assert(clock_schedule_visible(&game, 5, 0, false, false, false, false) == VISIBLE_CLOCK_GAME);
+  assert(clock_schedule_visible(&game, 3, wall, false, false, false, false) == VISIBLE_CLOCK_GAME);
+  game.ratings[0] = 1000;
+  assert(clock_schedule_visible(&game, 3, wall, false, false, false, false) == VISIBLE_CLOCK_NONE);
+  assert(clock_schedule_visible(&game, 1, wall, false, false, false, false) == VISIBLE_CLOCK_NONE);
+  assert(clock_schedule_visible(&game, 2, wall, false, false, false, false) == VISIBLE_CLOCK_GAME);
+  assert(clock_schedule_visible(&game, 5, wall, false, false, true, false) == VISIBLE_CLOCK_GAME);
+  assert(clock_schedule_visible(&game, 5, wall, false, true, true, true) == VISIBLE_CLOCK_GAME);
 }
 
 void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
@@ -240,6 +267,7 @@ static void test_localization(void) {
 int main(void) {
   test_animation_settings();
   test_wall_clock_settings();
+  test_visible_clocks();
   test_game_model();
   test_time_format();
   test_clocks();
