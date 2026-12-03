@@ -47,6 +47,7 @@ function normalizeSettings(raw) {
     modeClocks: value('MODE_CLOCKS', settings.modeClocks) !== false,
     modeRatings: value('MODE_RATINGS', settings.modeRatings) !== false,
     modeSource: value('MODE_SOURCE', settings.modeSource) !== false,
+    modeWallClock: value('MODE_WALL_CLOCK', settings.modeWallClock) !== false,
     pinEnable: value('PIN_ENABLE', settings.pinEnable) !== false,
     remind1d: value('REMIND_1D', settings.remind1d) !== false,
     remind1h: value('REMIND_1H', settings.remind1h) !== false,
@@ -72,6 +73,13 @@ function settingsChanged(raw) {
     previous.liUser !== updated.liUser;
   settings = updated;
   store.saveSettings(settings);
+  clay.setSettings({
+    MODE_MOVES: settings.modeMoves,
+    MODE_CLOCKS: settings.modeClocks,
+    MODE_RATINGS: settings.modeRatings,
+    MODE_SOURCE: settings.modeSource,
+    MODE_WALL_CLOCK: settings.modeWallClock
+  });
   if (!connected) return;
 
   protocol.sendSettings(settings).catch(function(error) {
