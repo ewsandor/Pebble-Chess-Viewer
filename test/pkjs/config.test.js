@@ -43,6 +43,59 @@ test('Clay offers animations only on devices with animated navigation', function
   }
 });
 
+test('saving on Chalk preserves hidden status selections for the next configuration', function() {
+  const data = {
+    'chess-viewer-settings': JSON.stringify({
+      modeMoves: false, modeClocks: true, modeRatings: false,
+      modeSource: true, modeWallClock: false
+    })
+  };
+  const handlers = {};
+  const clayPath = require.resolve('@rebble/clay');
+  const indexPath = require.resolve('../../src/pkjs/index');
+  const previousClay = require.cache[clayPath];
+  const previousIndex = require.cache[indexPath];
+  global.localStorage = {
+    getItem: function(key) { return data[key] || null; },
+    setItem: function(key, value) { data[key] = value; }
+  };
+  global.Pebble = {
+    addEventListener: function(event, handler) { handlers[event] = handler; }
+  };
+  function FakeClay() {}
+  FakeClay.prototype.getSettings = function(response) {
+    const raw = JSON.parse(response);
+    data['clay-settings'] = JSON.stringify(raw);
+    return raw;
+  };
+  FakeClay.prototype.setSettings = function(values) {
+    const saved = JSON.parse(data['clay-settings']);
+    data['clay-settings'] = JSON.stringify(Object.assign(saved, values));
+  };
+  require.cache[clayPath] = {id: clayPath, filename: clayPath, loaded: true, exports: FakeClay};
+  delete require.cache[indexPath];
+  try {
+    require(indexPath);
+    handlers.webviewclosed({response: JSON.stringify({THEME: {value: '1'}})});
+    const saved = JSON.parse(data['clay-settings']);
+    assert.deepEqual(
+      [saved.MODE_MOVES, saved.MODE_CLOCKS, saved.MODE_RATINGS, saved.MODE_SOURCE, saved.MODE_WALL_CLOCK],
+      [false, true, false, true, false]
+    );
+    assert.equal(JSON.parse(data['chess-viewer-settings']).theme, 1);
+    handlers.webviewclosed({response: JSON.stringify({MODE_WALL_CLOCK: {value: true}})});
+    assert.equal(JSON.parse(data['clay-settings']).MODE_WALL_CLOCK, true);
+    assert.equal(JSON.parse(data['chess-viewer-settings']).modeWallClock, true);
+  } finally {
+    if (previousClay) require.cache[clayPath] = previousClay;
+    else delete require.cache[clayPath];
+    if (previousIndex) require.cache[indexPath] = previousIndex;
+    else delete require.cache[indexPath];
+    delete global.localStorage;
+    delete global.Pebble;
+  }
+});
+
 test('reminders follow the timeline toggle without losing their selections', function() {
   let enabled = false;
   let onChange;

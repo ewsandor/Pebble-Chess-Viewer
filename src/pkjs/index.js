@@ -73,6 +73,13 @@ function settingsChanged(raw) {
     previous.liUser !== updated.liUser;
   settings = updated;
   store.saveSettings(settings);
+  clay.setSettings({
+    MODE_MOVES: settings.modeMoves,
+    MODE_CLOCKS: settings.modeClocks,
+    MODE_RATINGS: settings.modeRatings,
+    MODE_SOURCE: settings.modeSource,
+    MODE_WALL_CLOCK: settings.modeWallClock
+  });
   if (!connected) return;
 
   protocol.sendSettings(settings).catch(function(error) {
