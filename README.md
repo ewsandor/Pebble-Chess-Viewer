@@ -35,7 +35,7 @@ headless environments, include `--vnc` on every emulator command.
 ## Store screenshots and releases
 
 CI builds a separate, non-publishable capture app and generates up to five
-native-resolution screenshots per platform on pushes and pull requests. The
+native-resolution screenshots per platform for releases. The
 scenes depict positions from Kasparov–Topalov (Wijk aan Zee 1999) and
 Carlsen–Anand (2013 world championship, game 5), with fictional handles
 `KasparovGM`, `Magnus123`, and `AnandVishy`. Aplite, Diorite, and Flint receive three scenes;
@@ -53,11 +53,12 @@ python3 test/emulator/store_screenshots.py --platform emery \
 ```
 
 For a release, tag a commit `v<version>` matching `package.json`. CI checks the
-version, builds and tests the app, creates a GitHub release, and requires all
-screenshot jobs to pass before attempting App Store publication. Configure the
-`Pebble Appstore` environment and its `APPSTORE_APP_ID` variable and authorize
-GitHub OIDC for the matching App Store listing. If automatic publishing fails,
-CI opens or updates an issue with the release and screenshot links.
+version and runs the build and tests through the sanity check before creating a
+GitHub release or capturing screenshots. All screenshot jobs must pass before
+App Store publication. Configure the `Pebble Appstore` environment and its
+`APPSTORE_APP_ID` variable and authorize GitHub OIDC for the matching App Store
+listing. If automatic publishing fails, CI opens or updates an issue with the
+release and screenshot links.
 
 ## Configuration
 
