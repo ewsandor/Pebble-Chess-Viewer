@@ -151,7 +151,7 @@ jobs:
           generate_release_notes: true
 
   store-screenshots:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_dispatch'
     needs: [build, sanity]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

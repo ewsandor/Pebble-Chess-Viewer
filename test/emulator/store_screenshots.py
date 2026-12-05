@@ -2,6 +2,7 @@
 """Capture verified store listing candidates from the dedicated capture build."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -72,6 +73,8 @@ class Capture:
         self.process = None
         self.log = None
         self.command_log = None
+        self.status_mode = 0
+        self.last_screen_digest = None
 
     def args(self, command, *args):
         return ["pebble", command, "--emulator", self.platform, "--vnc", *map(str, args)]
@@ -99,6 +102,14 @@ class Capture:
             time.sleep(0.1)
         raise TimeoutError(f"Watch did not report {pattern}; see {path}")
 
+    def wait_for_screen(self, pattern, offset=0, timeout=30):
+        if self.platform == "aplite":
+            time.sleep(1)
+            if self.process.poll() is not None:
+                raise RuntimeError(f"Install/log process exited; see {self.output / 'app.log'}")
+            return None
+        return self.wait(pattern, offset, timeout)
+
     def mark(self):
         return (self.output / "app.log").stat().st_size
 
@@ -121,7 +132,10 @@ class Capture:
                                         stdout=self.log, stderr=subprocess.STDOUT,
                                         env=env, start_new_session=True)
         self.wait(r"App install succeeded", timeout=120)
-        self.wait(r"STORE_SCREEN ", timeout=60)
+        if self.platform == "aplite":
+            self.screenshot(self.output / "initial.png")
+        else:
+            self.wait(r"STORE_SCREEN ", timeout=60)
 
     def message(self, integers=None, binary=None, strings=None):
         args = ["--app-uuid", self.uuid]
@@ -153,21 +167,29 @@ class Capture:
         offset = self.mark()
         self.message(integers={"MSG": 5, "TOTAL": 1},
                      binary={"ORDER": struct.pack("<I", number).hex()})
-        match = self.wait(rf"STORE_SCREEN {number} {scene['theme']} (\d+) {suffix}\b", offset)
-        mode = int(match.group(1))
+        match = self.wait_for_screen(
+            rf"STORE_SCREEN {number} {scene['theme']} (\d+) {suffix}\b", offset)
+        mode = self.status_mode if match is None else int(match.group(1))
         target = 0 if self.platform == "chalk" else scene["mode"]
         for _ in range((target - mode) % 5):
             offset = self.mark()
             self.run("emu-button", "click", "select")
             mode = (mode + 1) % 5
-            self.wait(rf"STORE_SCREEN {number} {scene['theme']} {mode} {suffix}\b", offset)
+            self.wait_for_screen(
+                rf"STORE_SCREEN {number} {scene['theme']} {mode} {suffix}\b", offset)
+        self.status_mode = mode
 
     def screenshot(self, path):
         self.run("screenshot", "--no-open", path)
-        with path.open("rb") as png:
-            header = png.read(24)
+        image = path.read_bytes()
+        header = image[:24]
         if header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:24]) != SIZES[self.platform]:
             raise ValueError(f"Invalid screenshot dimensions: {path}")
+        if self.platform == "aplite":
+            digest = hashlib.sha256(image).digest()
+            if digest == self.last_screen_digest:
+                raise RuntimeError(f"Aplite display did not update; see {path}")
+            self.last_screen_digest = digest
 
     def close(self):
         if self.process and self.process.poll() is None:
