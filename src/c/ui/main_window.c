@@ -443,7 +443,7 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
     if (PBL_IF_ROUND_ELSE(true, false)) {
       const int32_t angle = clock_schedule_progress(remaining, game->period, 360);
       if (angle > 0) {
-        const int32_t start = reversed ? 630 - angle : 270;
+        const int32_t start = reversed ? 360 - angle : 0;
         graphics_context_set_fill_color(ctx, colors.bar);
         graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, 4,
                              DEG_TO_TRIGANGLE(start), DEG_TO_TRIGANGLE(start + angle));
