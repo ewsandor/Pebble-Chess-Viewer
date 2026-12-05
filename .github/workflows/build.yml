@@ -117,24 +117,20 @@ jobs:
 
   sanity:
     if: always()
-    needs: [build, host-tests, store-screenshots]
+    needs: [build, host-tests]
     runs-on: ubuntu-24.04
     steps:
       - name: Require build and tests
         env:
           BUILD: ${{ needs.build.result }}
           HOST: ${{ needs.host-tests.result }}
-          SCREENSHOTS: ${{ needs.store-screenshots.result }}
         run: |
           test "$BUILD" = success
           test "$HOST" = success
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            test "$SCREENSHOTS" = success
-          fi
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, host-tests]
+    needs: [build, sanity]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -156,7 +152,7 @@ jobs:
 
   store-screenshots:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, host-tests]
+    needs: [build, sanity]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -192,7 +188,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, host-tests, release, store-screenshots]
+    needs: [build, sanity, release, store-screenshots]
     runs-on: ubuntu-24.04
     environment: Pebble Appstore
     permissions:
