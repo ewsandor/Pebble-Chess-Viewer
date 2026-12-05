@@ -30,6 +30,7 @@ let forcePending = false;
 let sourcePauseUntil = {chesscom: 0, lichess: 0};
 let sourceBackoff = {chesscom: 0, lichess: 0};
 let sourceInterval = {chesscom: 0, lichess: 0};
+let startupSupplemental = {chesscom: null, lichess: null};
 let lastForcedRefresh = 0;
 let lastRefreshHadErrors = false;
 let fixtureGames = null;
@@ -108,6 +109,7 @@ function settingsChanged(raw) {
     store.saveGames(cachedGames);
     archivePending = true;
     finishedPending = true;
+    startupSupplemental = {chesscom: null, lichess: null};
     protocol.clear().then(function() {
       return timeline.sync([], settings).then(function() {
         return requestRefresh(false);
@@ -163,7 +165,7 @@ function errorCode(error) {
   return error && error.code || 'REQUEST_ERROR';
 }
 
-function recoverableSourceError(source, error) {
+function recoverableSourceError(source, error, background) {
   const code = errorCode(error);
   if (code === 'RATE_LIMIT') {
     sourceInterval[source] = Math.min(300000, Math.max(30000, sourceInterval[source] * 2));
@@ -175,7 +177,7 @@ function recoverableSourceError(source, error) {
     sourcePauseUntil[source] = Date.now() + seconds * 1000;
   }
   log.error((source === 'chesscom' ? 'Chess.com' : 'Lichess') + ' request failed', code);
-  lastRefreshHadErrors = true;
+  if (!background) lastRefreshHadErrors = true;
 }
 
 function sourceIsConfigured(source) {
@@ -204,15 +206,16 @@ function mergeSourceGames(source, fresh) {
   return freshActive.concat(freshEnded);
 }
 
-function requestSource(source, revalidate) {
-  if (!sourceIsConfigured(source)) return Promise.resolve();
-  if (Date.now() < sourcePauseUntil[source]) return Promise.resolve();
+function requestSource(source, revalidate, startup) {
+  if (!sourceIsConfigured(source)) return Promise.resolve(false);
+  if (Date.now() < sourcePauseUntil[source]) return Promise.resolve(false);
   if (source === 'chesscom') {
     let supplementalError = null;
-    return chesscom.fetchGames(settings.ccUser, archivePending, function(error) {
+    const includeArchive = !startup && archivePending && !startupSupplemental.chesscom;
+    return chesscom.fetchGames(settings.ccUser, includeArchive, function(error) {
       supplementalError = error;
-    }, revalidate).then(function(games) {
-      archivePending = !!supplementalError;
+    }, revalidate, startup).then(function(games) {
+      if (includeArchive || supplementalError) archivePending = !!supplementalError;
       cachedGames.chesscom = mergeSourceGames('chesscom', games);
       if (supplementalError) {
         recoverableSourceError('chesscom', supplementalError);
@@ -221,15 +224,18 @@ function requestSource(source, revalidate) {
         sourcePauseUntil.chesscom = Date.now() + sourceInterval.chesscom;
         sourceInterval.chesscom = Math.floor(sourceInterval.chesscom / 2);
       }
+      return true;
     }).catch(function(error) {
       recoverableSourceError('chesscom', error);
+      return false;
     });
   }
   let supplementalError = null;
-  return lichess.fetchGames(settings.liUser, finishedPending, function(error) {
+  const includeFinished = !startup && finishedPending && !startupSupplemental.lichess;
+  return lichess.fetchGames(settings.liUser, includeFinished, function(error) {
     supplementalError = error;
   }, revalidate).then(function(games) {
-    finishedPending = !!supplementalError;
+    if (includeFinished || supplementalError) finishedPending = !!supplementalError;
     cachedGames.lichess = mergeSourceGames('lichess', games);
     if (supplementalError) {
       recoverableSourceError('lichess', supplementalError);
@@ -238,8 +244,76 @@ function requestSource(source, revalidate) {
       sourcePauseUntil.lichess = Date.now() + sourceInterval.lichess;
       sourceInterval.lichess = Math.floor(sourceInterval.lichess / 2);
     }
+    return true;
   }).catch(function(error) {
     recoverableSourceError('lichess', error);
+    return false;
+  });
+}
+
+function startStartupSupplemental(source) {
+  const username = source === 'chesscom' ? settings.ccUser : settings.liUser;
+  const token = {username: username};
+  startupSupplemental[source] = token;
+  const includeHistory = source === 'chesscom' ? archivePending : finishedPending;
+  if (source === 'chesscom') archivePending = false;
+  else finishedPending = false;
+  let supplementalError = null;
+  const active = cachedGames[source].filter(function(game) { return !game.ended; }).map(function(game) {
+    return Object.assign({}, game);
+  });
+  const previousRatings = active.map(function(game) {
+    return {key: game.key, userRating: game.userRating, oppRating: game.oppRating};
+  });
+  const recordError = function(error) { supplementalError = error; };
+  const request = source === 'chesscom' ?
+    chesscom.fillRatings(active, username, recordError).then(function() {
+      return includeHistory && !supplementalError ?
+        chesscom.fetchArchive(username, recordError) : [];
+    }) :
+    (includeHistory ? lichess.fetchFinished(username) : Promise.resolve([]));
+
+  request.then(function(ended) {
+    if (startupSupplemental[source] !== token) return;
+    const currentActive = cachedGames[source].filter(function(game) { return !game.ended; });
+    active.forEach(function(game, index) {
+      const current = currentActive.find(function(item) {
+        return item.key === game.key && item.opponentId === game.opponentId &&
+          item.ratingCategory === game.ratingCategory;
+      });
+      if (!current) return;
+      if (current.userRating === previousRatings[index].userRating) current.userRating = game.userRating;
+      if (current.oppRating === previousRatings[index].oppRating) current.oppRating = game.oppRating;
+    });
+    ended = ended.filter(function(game) {
+      return !currentActive.some(function(item) { return item.key === game.key; });
+    });
+    cachedGames[source] = mergeSourceGames(source, currentActive.concat(ended));
+    if (supplementalError) {
+      if (source === 'chesscom') archivePending = true;
+      else finishedPending = true;
+      recoverableSourceError(source, supplementalError, true);
+      if (!cycleRunning) scheduleNextPoll();
+    }
+    store.saveGames(cachedGames);
+    return publishGames().then(function() {
+      if (supplementalError) {
+        return protocol.sendStatus(STATUS_SOURCE_ERROR, 0).catch(function(error) {
+          log.error('Unable to send source error', error.message);
+        });
+      }
+    });
+  }).catch(function(error) {
+    if (startupSupplemental[source] !== token) return;
+    if (source === 'chesscom') archivePending = true;
+    else finishedPending = true;
+    recoverableSourceError(source, error, true);
+    if (!cycleRunning) scheduleNextPoll();
+    return protocol.sendStatus(STATUS_SOURCE_ERROR, 0).catch(function(statusError) {
+      log.error('Unable to send source error', statusError.message);
+    });
+  }).then(function() {
+    if (startupSupplemental[source] === token) startupSupplemental[source] = null;
   });
 }
 
@@ -292,8 +366,15 @@ function requestRefresh(forced, revalidate) {
   cycleRunning = true;
   lastRefreshHadErrors = false;
   const wasForced = forced;
-  cyclePromise = Promise.all([requestSource('chesscom', revalidate),
-    requestSource('lichess', revalidate)]).then(function() {
+  const startup = !!revalidate;
+  let startupSources = [];
+  cyclePromise = Promise.all([requestSource('chesscom', revalidate, startup),
+    requestSource('lichess', revalidate, startup)]).then(function(results) {
+    if (startup) {
+      startupSources = ['chesscom', 'lichess'].filter(function(source, index) {
+        return results[index];
+      });
+    }
     store.saveGames(cachedGames);
     return publishGames();
   }).then(function() {
@@ -308,6 +389,7 @@ function requestRefresh(forced, revalidate) {
     cycleRunning = false;
     cyclePromise = null;
     scheduleNextPoll();
+    startupSources.forEach(startStartupSupplemental);
     if (forcePending) {
       forcePending = false;
       requestRefresh(true);

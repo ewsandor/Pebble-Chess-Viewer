@@ -29,6 +29,7 @@ test('polls active games promptly while respecting each source cooldown', async 
   const timeline = require('../../src/pkjs/timeline');
   const originalCC = chesscom.fetchGames;
   const originalLI = lichess.fetchGames;
+  const originalFinished = lichess.fetchFinished;
   const originalTimeline = timeline.sync;
   const originalTimeout = global.setTimeout;
   const originalClear = global.clearTimeout;
@@ -49,6 +50,7 @@ test('polls active games promptly while respecting each source cooldown', async 
       return Promise.reject({code: 'RATE_LIMIT', retryAfter: 120000});
     };
     lichess.fetchGames = function() { liCalls++; return Promise.resolve([]); };
+    lichess.fetchFinished = function() { return Promise.resolve([]); };
     timeline.sync = function() { return Promise.resolve(); };
     const app = require('../../src/pkjs/index');
     assert.equal(app.nextPollDelay(), 10000);
@@ -102,6 +104,7 @@ test('polls active games promptly while respecting each source cooldown', async 
   } finally {
     chesscom.fetchGames = originalCC;
     lichess.fetchGames = originalLI;
+    lichess.fetchFinished = originalFinished;
     timeline.sync = originalTimeline;
     global.setTimeout = originalTimeout;
     global.clearTimeout = originalClear;
@@ -134,6 +137,7 @@ test('polls empty, own-turn, and live game lists at their intended cadence', asy
   const lichess = require('../../src/pkjs/sources/lichess');
   const timeline = require('../../src/pkjs/timeline');
   const originalFetch = lichess.fetchGames;
+  const originalFinished = lichess.fetchFinished;
   const originalTimeline = timeline.sync;
   const originalTimeout = global.setTimeout;
   const originalClear = global.clearTimeout;
@@ -146,6 +150,7 @@ test('polls empty, own-turn, and live game lists at their intended cadence', asy
     };
     global.clearTimeout = function() {};
     lichess.fetchGames = function() { return Promise.resolve(games); };
+    lichess.fetchFinished = function() { return Promise.resolve([]); };
     timeline.sync = function() { return Promise.resolve(); };
     const app = require('../../src/pkjs/index');
     assert.equal(app.nextPollDelay(), 10000);
@@ -166,6 +171,7 @@ test('polls empty, own-turn, and live game lists at their intended cadence', asy
     assert.equal(timers[timers.length - 1].delay, 10000);
   } finally {
     lichess.fetchGames = originalFetch;
+    lichess.fetchFinished = originalFinished;
     timeline.sync = originalTimeline;
     global.setTimeout = originalTimeout;
     global.clearTimeout = originalClear;
@@ -301,6 +307,8 @@ function startupHarness(settings, cached) {
   const timeline = require('../../src/pkjs/timeline');
   const original = {
     cc: chesscom.fetchGames, li: lichess.fetchGames, timeline: timeline.sync,
+    ratings: chesscom.fillRatings, archive: chesscom.fetchArchive,
+    finished: lichess.fetchFinished,
     timeout: global.setTimeout, clear: global.clearTimeout
   };
   global.localStorage = {
@@ -312,7 +320,10 @@ function startupHarness(settings, cached) {
     sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
   };
   require.cache[clayPath] = {id: clayPath, filename: clayPath, loaded: true,
-    exports: function() {}};
+    exports: function() {
+      this.setSettings = function() {};
+      this.getSettings = function(response) { return JSON.parse(response); };
+    }};
   global.setTimeout = function(callback, delay) {
     const timer = {callback: callback, delay: delay, cleared: false};
     timers.push(timer);
@@ -320,9 +331,12 @@ function startupHarness(settings, cached) {
   };
   global.clearTimeout = function(timer) { timer.cleared = true; };
   timeline.sync = function() { return Promise.resolve(); };
+  chesscom.fillRatings = function(games) { return Promise.resolve(games); };
+  chesscom.fetchArchive = function() { return Promise.resolve([]); };
+  lichess.fetchFinished = function() { return Promise.resolve([]); };
   return {
     chesscom: chesscom, lichess: lichess, listeners: listeners, timers: timers,
-    payloads: payloads,
+    payloads: payloads, data: data,
     start: function() {
       require('../../src/pkjs/index');
       listeners.appmessage({payload: {MSG: 1, PROTO: 1, CAPACITY: 5}});
@@ -330,6 +344,9 @@ function startupHarness(settings, cached) {
     cleanup: function() {
       chesscom.fetchGames = original.cc;
       lichess.fetchGames = original.li;
+      chesscom.fillRatings = original.ratings;
+      chesscom.fetchArchive = original.archive;
+      lichess.fetchFinished = original.finished;
       timeline.sync = original.timeline;
       global.setTimeout = original.timeout;
       global.clearTimeout = original.clear;
@@ -383,6 +400,98 @@ test('startup waits for refreshed games before sending the first sorted order', 
     assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('li'), protocol.hashKey('cc')]);
     assert.equal(h.payloads.filter(function(payload) { return payload.MSG === 5; }).length, 1);
     assert.ok(h.timers.find(function(timer) { return timer.delay === 10000 && timer.cleared; }));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('startup publishes fresh active games while ratings and history load, without overwriting newer polls', async function() {
+  const h = startupHarness({ccUser: 'alice', liUser: 'alice'}, {
+    chesscom: [startupGame('cc', true, 100)], lichess: [startupGame('li', false, 200)]
+  });
+  const protocol = require('../../src/pkjs/protocol');
+  let resolveRatings, resolveArchive, resolveFinished;
+  let ccCalls = 0;
+  let liCalls = 0;
+  const calls = [];
+  try {
+    h.chesscom.fetchGames = function(user, history, callback, revalidate, skipRatings) {
+      calls.push(['cc', history, revalidate, skipRatings]);
+      ccCalls++;
+      return Promise.resolve([Object.assign(startupGame('cc', ccCalls > 1, 100), {
+        opponentId: 'bob', ratingCategory: 'chess_daily',
+        userRating: ccCalls > 1 ? 1800 : 0, oppRating: 0
+      })]);
+    };
+    h.lichess.fetchGames = function(user, history, callback, revalidate) {
+      calls.push(['li', history, revalidate]);
+      liCalls++;
+      return Promise.resolve([startupGame('li', liCalls === 1, 200)]);
+    };
+    h.chesscom.fillRatings = function(games) {
+      return new Promise(function(resolve) {
+        resolveRatings = function() {
+          games[0].userRating = 1500;
+          games[0].oppRating = 1600;
+          resolve(games);
+        };
+      });
+    };
+    h.chesscom.fetchArchive = function() {
+      return new Promise(function(resolve) { resolveArchive = resolve; });
+    };
+    h.lichess.fetchFinished = function() {
+      return new Promise(function(resolve) { resolveFinished = resolve; });
+    };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(calls, [['cc', false, true, true], ['li', false, true]]);
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('li'), protocol.hashKey('cc')]);
+    assert.ok(resolveRatings && resolveFinished);
+
+    const poll = h.timers.find(function(timer) { return timer.delay === 10000 && !timer.cleared; });
+    poll.callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(calls.slice(2), [['cc', false, undefined, false], ['li', false, undefined]]);
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('cc'), protocol.hashKey('li')]);
+
+    resolveRatings();
+    resolveFinished([Object.assign(startupGame('li-ended', false, 0), {ended: true, flags: 4})]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.ok(resolveArchive);
+    resolveArchive([Object.assign(startupGame('cc-ended', false, 0), {ended: true, flags: 4})]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    const saved = JSON.parse(h.data['chess-viewer-games-v1']);
+    assert.deepEqual(saved.chesscom.map(function(game) { return game.key; }), ['cc', 'cc-ended']);
+    assert.deepEqual(saved.lichess.map(function(game) { return game.key; }), ['li', 'li-ended']);
+    assert.equal(saved.chesscom[0].userToMove, true);
+    assert.equal(saved.chesscom[0].userRating, 1800);
+    assert.equal(saved.chesscom[0].oppRating, 1600);
+    assert.equal(saved.lichess[0].userToMove, false);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('discards startup history when the configured account changes', async function() {
+  const h = startupHarness({liUser: 'alice'}, {chesscom: [], lichess: []});
+  let resolveFinished;
+  try {
+    h.lichess.fetchGames = function(user) {
+      return Promise.resolve([startupGame('lichess:' + user, true, 100)]);
+    };
+    h.lichess.fetchFinished = function() {
+      return new Promise(function(resolve) { resolveFinished = resolve; });
+    };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    h.listeners.webviewclosed({response: JSON.stringify({LI_USER: 'bob'})});
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    resolveFinished([Object.assign(startupGame('lichess:alice-old', false, 0), {ended: true})]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(JSON.parse(h.data['chess-viewer-games-v1']).lichess.map(function(game) {
+      return game.key;
+    }), ['lichess:bob']);
   } finally {
     h.cleanup();
   }

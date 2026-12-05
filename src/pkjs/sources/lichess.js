@@ -148,6 +148,16 @@ function normalizeGame(game, username, ended) {
   }
 }
 
+function fetchFinished(username) {
+  const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
+  const finishedUrl = base + '?finished=true&ongoing=false&max=10&lastFen=true&moves=true&clocks=true&opening=false';
+  return net.request(finishedUrl, {accept: 'application/x-ndjson'}).then(function(response) {
+    return readNdjson(response.body).map(function(game) {
+      return normalizeGame(game, username, true);
+    }).filter(Boolean);
+  });
+}
+
 function fetchGames(username, includeFinished, onSupplementalError, revalidate) {
   const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
   const ongoingUrl = base + '?ongoing=true&finished=false&lastFen=true&moves=true&clocks=true&opening=false';
@@ -156,11 +166,7 @@ function fetchGames(username, includeFinished, onSupplementalError, revalidate) 
       return normalizeGame(game, username, false);
     }).filter(Boolean);
     if (!includeFinished) return ongoing;
-    const finishedUrl = base + '?finished=true&ongoing=false&max=10&lastFen=true&moves=true&clocks=true&opening=false';
-    return net.request(finishedUrl, {accept: 'application/x-ndjson'}).then(function(finishedResponse) {
-      const ended = readNdjson(finishedResponse.body).map(function(game) {
-        return normalizeGame(game, username, true);
-      }).filter(Boolean);
+    return fetchFinished(username).then(function(ended) {
       return ongoing.concat(ended);
     }).catch(function(error) {
       if (onSupplementalError) onSupplementalError(error);
@@ -174,6 +180,7 @@ function fetchGames(username, includeFinished, onSupplementalError, revalidate) 
 
 module.exports = {
   fetchGames: fetchGames,
+  fetchFinished: fetchFinished,
   normalizeGame: normalizeGame,
   readNdjson: readNdjson
 };

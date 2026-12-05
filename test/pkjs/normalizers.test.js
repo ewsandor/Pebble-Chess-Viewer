@@ -241,6 +241,28 @@ test('preserves active Chess.com games when ratings or archives are rate limited
   }
 });
 
+test('fetches Chess.com active games without waiting for ratings on startup', async function() {
+  const net = require('../../src/pkjs/net');
+  const originalRequest = net.request;
+  const requested = [];
+  try {
+    net.request = function(url, options) {
+      requested.push({url: url, revalidate: options.revalidate});
+      return Promise.resolve({body: JSON.stringify({games: [{
+        url: 'https://www.chess.com/game/daily/902', fen: afterE4Fen,
+        pgn: '1. e4', rules: 'chess', white: {username: 'Alice'}, black: {username: 'Bob'}
+      }]})});
+    };
+    const games = await chesscom.fetchGames('Alice', false, null, true, true);
+    assert.equal(games[0].key, 'chesscom:902');
+    assert.deepEqual(requested, [{
+      url: 'https://api.chess.com/pub/player/Alice/games', revalidate: true
+    }]);
+  } finally {
+    net.request = originalRequest;
+  }
+});
+
 test('preserves ongoing Lichess games when the optional finished request fails', async function() {
   const net = require('../../src/pkjs/net');
   const originalRequest = net.request;
