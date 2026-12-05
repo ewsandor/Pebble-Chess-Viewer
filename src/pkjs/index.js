@@ -13,6 +13,7 @@ const log = require('./log');
 
 const STATUS_SOURCE_ERROR = 2;
 const STATUS_FORCED_REFRESH_ERROR = 5;
+const STARTUP_REFRESH_TIMEOUT_MS = 10000;
 
 const clay = new Clay(clayConfig, customClay, {autoHandleEvents: false});
 
@@ -20,6 +21,8 @@ let settings = store.loadSettings();
 let cachedGames = store.loadGames();
 let connected = false;
 let cycleRunning = false;
+let cyclePromise = null;
+let publishQueue = Promise.resolve();
 let pollTimer = null;
 let archivePending = true;
 let finishedPending = true;
@@ -58,13 +61,17 @@ function normalizeSettings(raw) {
 
 function publishGames() {
   if (!connected || protocol.getCapacity() <= 0) return Promise.resolve();
-  const allGames = cachedGames.chesscom.concat(cachedGames.lichess);
-  const prepared = aggregate.prepare(allGames, protocol.getCapacity());
-  return protocol.syncGames(prepared.visible, prepared.total).then(function() {
-    return timeline.sync(prepared.all, settings);
-  }).catch(function(error) {
-    log.error('Unable to transfer updated games', error.message);
-  });
+  const publish = function() {
+    const allGames = cachedGames.chesscom.concat(cachedGames.lichess);
+    const prepared = aggregate.prepare(allGames, protocol.getCapacity());
+    return protocol.syncGames(prepared.visible, prepared.total).then(function() {
+      return timeline.sync(prepared.all, settings);
+    }).catch(function(error) {
+      log.error('Unable to transfer updated games', error.message);
+    });
+  };
+  publishQueue = publishQueue.then(publish, publish);
+  return publishQueue;
 }
 
 function settingsChanged(raw) {
@@ -125,18 +132,25 @@ function onHello(payload) {
     if (fixtureGames) {
       cachedGames = fixtureGames;
       store.saveGames(cachedGames);
-    }
-    return publishGames();
-  }).then(function() {
-    if (fixtureGames) {
-      return protocol.sendStatus(0, 0);
+      return publishGames().then(function() {
+        return protocol.sendStatus(0, 0);
+      });
     }
     if (!settings.ccUser && !settings.liUser) {
       return timeline.sync([], settings).then(function() {
         return protocol.sendStatus(1, 0);
       });
     }
-    return requestRefresh(false);
+    const timeout = setTimeout(function() {
+      log.info('Startup refresh timed out; displaying available cached games');
+      publishGames();
+    }, STARTUP_REFRESH_TIMEOUT_MS);
+    return requestRefresh(false, true).then(function() {
+      clearTimeout(timeout);
+    }, function(error) {
+      clearTimeout(timeout);
+      throw error;
+    });
   }).catch(function(error) {
     log.error('Unable to initialize watch session', error.message);
   });
@@ -190,14 +204,14 @@ function mergeSourceGames(source, fresh) {
   return freshActive.concat(freshEnded);
 }
 
-function requestSource(source) {
+function requestSource(source, revalidate) {
   if (!sourceIsConfigured(source)) return Promise.resolve();
   if (Date.now() < sourcePauseUntil[source]) return Promise.resolve();
   if (source === 'chesscom') {
     let supplementalError = null;
     return chesscom.fetchGames(settings.ccUser, archivePending, function(error) {
       supplementalError = error;
-    }).then(function(games) {
+    }, revalidate).then(function(games) {
       archivePending = !!supplementalError;
       cachedGames.chesscom = mergeSourceGames('chesscom', games);
       if (supplementalError) {
@@ -214,7 +228,7 @@ function requestSource(source) {
   let supplementalError = null;
   return lichess.fetchGames(settings.liUser, finishedPending, function(error) {
     supplementalError = error;
-  }).then(function(games) {
+  }, revalidate).then(function(games) {
     finishedPending = !!supplementalError;
     cachedGames.lichess = mergeSourceGames('lichess', games);
     if (supplementalError) {
@@ -250,10 +264,10 @@ function scheduleNextPoll() {
   }, nextPollDelay());
 }
 
-function requestRefresh(forced) {
+function requestRefresh(forced, revalidate) {
   if (!connected || cycleRunning) {
     if (cycleRunning && forced) forcePending = true;
-    return Promise.resolve();
+    return cyclePromise || Promise.resolve();
   }
   if (fixtureGames) {
     cachedGames = fixtureGames;
@@ -278,7 +292,8 @@ function requestRefresh(forced) {
   cycleRunning = true;
   lastRefreshHadErrors = false;
   const wasForced = forced;
-  return Promise.all([requestSource('chesscom'), requestSource('lichess')]).then(function() {
+  cyclePromise = Promise.all([requestSource('chesscom', revalidate),
+    requestSource('lichess', revalidate)]).then(function() {
     store.saveGames(cachedGames);
     return publishGames();
   }).then(function() {
@@ -291,6 +306,7 @@ function requestRefresh(forced) {
     log.error('Refresh cycle failed', error.message);
   }).then(function() {
     cycleRunning = false;
+    cyclePromise = null;
     scheduleNextPoll();
     if (forcePending) {
       forcePending = false;
@@ -299,6 +315,7 @@ function requestRefresh(forced) {
       log.info('Forced refresh completed');
     }
   });
+  return cyclePromise;
 }
 
 function onAppMessage(event) {

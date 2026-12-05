@@ -286,3 +286,171 @@ test('publishes ongoing Lichess games and retries a failed finished lookup after
     delete global.Pebble;
   }
 });
+
+function startupHarness(settings, cached) {
+  const data = {
+    'chess-viewer-settings': JSON.stringify(settings),
+    'chess-viewer-games-v1': JSON.stringify(cached)
+  };
+  const listeners = {};
+  const timers = [];
+  const payloads = [];
+  const clayPath = require.resolve('@rebble/clay');
+  const chesscom = require('../../src/pkjs/sources/chesscom');
+  const lichess = require('../../src/pkjs/sources/lichess');
+  const timeline = require('../../src/pkjs/timeline');
+  const original = {
+    cc: chesscom.fetchGames, li: lichess.fetchGames, timeline: timeline.sync,
+    timeout: global.setTimeout, clear: global.clearTimeout
+  };
+  global.localStorage = {
+    getItem: function(key) { return data[key] || null; },
+    setItem: function(key, value) { data[key] = value; }
+  };
+  global.Pebble = {
+    addEventListener: function(name, callback) { listeners[name] = callback; },
+    sendAppMessage: function(payload, success) { payloads.push(payload); success(); }
+  };
+  require.cache[clayPath] = {id: clayPath, filename: clayPath, loaded: true,
+    exports: function() {}};
+  global.setTimeout = function(callback, delay) {
+    const timer = {callback: callback, delay: delay, cleared: false};
+    timers.push(timer);
+    return timer;
+  };
+  global.clearTimeout = function(timer) { timer.cleared = true; };
+  timeline.sync = function() { return Promise.resolve(); };
+  return {
+    chesscom: chesscom, lichess: lichess, listeners: listeners, timers: timers,
+    payloads: payloads,
+    start: function() {
+      require('../../src/pkjs/index');
+      listeners.appmessage({payload: {MSG: 1, PROTO: 1, CAPACITY: 5}});
+    },
+    cleanup: function() {
+      chesscom.fetchGames = original.cc;
+      lichess.fetchGames = original.li;
+      timeline.sync = original.timeline;
+      global.setTimeout = original.timeout;
+      global.clearTimeout = original.clear;
+      delete require.cache[clayPath];
+      delete require.cache[require.resolve('../../src/pkjs/index')];
+      delete global.localStorage;
+      delete global.Pebble;
+    }
+  };
+}
+
+function startupGame(key, userToMove, deadline) {
+  return {key: key, userToMove: userToMove, deadline: deadline, period: 86400,
+    flags: userToMove ? 2 : 0, board: new Array(32).fill(0)};
+}
+
+function sentOrder(payloads) {
+  const order = payloads.filter(function(payload) { return payload.MSG === 5; }).pop();
+  if (!order) return null;
+  const bytes = Buffer.from(order.ORDER);
+  const ids = [];
+  for (let i = 0; i < bytes.length; i += 4) ids.push(bytes.readUInt32LE(i));
+  return ids;
+}
+
+test('startup waits for refreshed games before sending the first sorted order', async function() {
+  const h = startupHarness({ccUser: 'alice', liUser: 'alice'}, {
+    chesscom: [startupGame('cc', true, 100)], lichess: [startupGame('li', false, 200)]
+  });
+  const protocol = require('../../src/pkjs/protocol');
+  let resolveCC, resolveLI;
+  const revalidated = [];
+  try {
+    h.chesscom.fetchGames = function(user, archive, callback, revalidate) {
+      revalidated.push(revalidate);
+      return new Promise(function(resolve) { resolveCC = resolve; });
+    };
+    h.lichess.fetchGames = function(user, finished, callback, revalidate) {
+      revalidated.push(revalidate);
+      return new Promise(function(resolve) { resolveLI = resolve; });
+    };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(revalidated, [true, true]);
+    assert.equal(sentOrder(h.payloads), null);
+    resolveLI([startupGame('li', true, 200)]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(sentOrder(h.payloads), null);
+    resolveCC([startupGame('cc', false, 100)]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('li'), protocol.hashKey('cc')]);
+    assert.equal(h.payloads.filter(function(payload) { return payload.MSG === 5; }).length, 1);
+    assert.ok(h.timers.find(function(timer) { return timer.delay === 10000 && timer.cleared; }));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('startup timeout publishes completed sources and cached others, then accepts late updates', async function() {
+  const h = startupHarness({ccUser: 'alice', liUser: 'alice'}, {
+    chesscom: [startupGame('cc', true, 100)], lichess: [startupGame('li', false, 200)]
+  });
+  const protocol = require('../../src/pkjs/protocol');
+  let resolveLI;
+  try {
+    h.chesscom.fetchGames = function() {
+      return Promise.resolve([startupGame('cc', false, 100)]);
+    };
+    h.lichess.fetchGames = function() {
+      return new Promise(function(resolve) { resolveLI = resolve; });
+    };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(sentOrder(h.payloads), null);
+    const timeout = h.timers.find(function(timer) { return timer.delay === 10000 && !timer.cleared; });
+    assert.ok(timeout);
+    timeout.callback();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('cc'), protocol.hashKey('li')]);
+    assert.equal(h.payloads.find(function(payload) {
+      return payload.MSG === 3 && payload.GAME_ID === protocol.hashKey('cc');
+    }).FLAGS, 0);
+    resolveLI([startupGame('li', true, 200)]);
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('li'), protocol.hashKey('cc')]);
+    assert.ok(h.timers.some(function(timer) { return timer !== timeout && timer.delay === 10000; }));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('startup uses cached games for a failed source without waiting for the timeout', async function() {
+  const h = startupHarness({ccUser: 'alice', liUser: 'alice'}, {
+    chesscom: [startupGame('cc', true, 100)], lichess: [startupGame('li', false, 200)]
+  });
+  const protocol = require('../../src/pkjs/protocol');
+  try {
+    h.chesscom.fetchGames = function() { return Promise.reject({code: 'NETWORK_ERROR'}); };
+    h.lichess.fetchGames = function() { return Promise.resolve([startupGame('li', true, 50)]); };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.deepEqual(sentOrder(h.payloads), [protocol.hashKey('li'), protocol.hashKey('cc')]);
+    assert.ok(h.timers.find(function(timer) { return timer.delay === 10000 && timer.cleared; }));
+    assert.ok(h.payloads.some(function(payload) { return payload.MSG === 6 && payload.STATUS === 2; }));
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('startup does not query an unconfigured service', async function() {
+  const h = startupHarness({ccUser: 'alice', liUser: ''}, {chesscom: [], lichess: []});
+  let ccCalls = 0;
+  let liCalls = 0;
+  try {
+    h.chesscom.fetchGames = function() { ccCalls++; return Promise.resolve([]); };
+    h.lichess.fetchGames = function() { liCalls++; return Promise.resolve([]); };
+    h.start();
+    await new Promise(function(resolve) { setImmediate(resolve); });
+    assert.equal(ccCalls, 1);
+    assert.equal(liCalls, 0);
+  } finally {
+    h.cleanup();
+  }
+});

@@ -96,40 +96,70 @@ static void test_indicator_scheduling(void) {
   game.period = 400000;
   game.flags = GAME_FLAG_USER_TO_MOVE;
   const uint8_t wall = STATUS_MODE_WALL_CLOCK;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 20000);
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 1) == 19999);
-  assert(clock_schedule_indicators(&game, 5, wall, false, false, false, 20000) == 20000);
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 299999) == 1);
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 300000) == 60000);
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 360000) == 0);
-  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 299999) == 1);
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 299999) == 1);
-  assert(clock_schedule_indicators(&game, 1, wall, true, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0, 200) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 1, 200) == 2000);
+  assert(clock_schedule_indicators(&game, 5, wall, false, false, false, 20000, 200) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 299999, 200) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 300000, 200) == 60000);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 360000, 200) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 299999, 200) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 299999, 200) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, true, false, false, 0, 200) == 0);
   game.period = 10000;
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 313599) == 1);
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 396399) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 313599, 200) == 1);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 396399, 200) == 1);
   game.period = 400000;
   game.flags = 0;
-  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 0) == 0);
-  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 0) == 0);
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 0) == 0);
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 20000);
-  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0) == 20000);
+  assert(clock_schedule_indicators(&game, 2, wall, false, false, false, 0, 200) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, true, false, 0, 200) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, true, 0, 200) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0, 200) == 1);
+  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0, 200) == 1);
   game.ratings[0] = 1000;
-  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0) == 0);
-  assert(clock_schedule_indicators(&game, 4, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 3, wall, false, false, false, 0, 200) == 0);
+  assert(clock_schedule_indicators(&game, 4, wall, false, false, false, 0, 200) == 0);
   game.flags = GAME_FLAG_ENDED;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0, 200) == 0);
   game.flags = GAME_FLAG_NO_CLOCK;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0, 200) == 0);
   game.flags = 0;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 400000) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 400000, 200) == 0);
   game.deadline = 101;
   game.period = 101;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 5) == 1);
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 6) == 5);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 5, 200) == 1);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 6, 200) == 1);
   game.period = 0;
-  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0) == 0);
+  assert(clock_schedule_indicators(&game, 1, wall, false, false, false, 0, 200) == 0);
+}
+
+static void test_progress_boundaries(void) {
+  const int32_t units[] = {144, 200, 360};
+  const int32_t periods[] = {101, 600, 86400, 259200};
+  for (size_t u = 0; u < sizeof(units) / sizeof(units[0]); u++) {
+    for (size_t p = 0; p < sizeof(periods) / sizeof(periods[0]); p++) {
+      const int32_t period = periods[p];
+      const int32_t samples[] = {1, period / 3, period - 1, period, period + 123};
+      for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        const int32_t remaining = samples[i];
+        Game game = {.deadline = remaining, .period = period};
+        const int32_t current = clock_schedule_progress(remaining, period, units[u]);
+        int32_t expected = 0;
+        for (int32_t seconds = 1; seconds <= remaining; seconds++) {
+          if (clock_schedule_progress(remaining - seconds, period, units[u]) != current) {
+            expected = seconds;
+            break;
+          }
+          assert(clock_schedule_throttle(10000, 9000) == 0);
+          assert(clock_schedule_throttle(9999, 9000) == 1);
+          assert(clock_schedule_throttle(9000, 9000) == 1000);
+          assert(clock_schedule_throttle(8999, 9000) == 0);
+        }
+        const int32_t delay = clock_schedule_indicators(&game, 1, 0, false, false, false,
+                                                        0, units[u]);
+        assert(delay == expected);
+      }
+    }
+  }
 }
 
 void app_glance_reload(void (*callback)(AppGlanceReloadSession *, size_t, void *),
@@ -309,6 +339,7 @@ int main(void) {
   test_wall_clock_settings();
   test_visible_clocks();
   test_indicator_scheduling();
+  test_progress_boundaries();
   test_game_model();
   test_time_format();
   test_clocks();

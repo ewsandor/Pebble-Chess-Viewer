@@ -37,6 +37,9 @@ static GBitmap *s_piece_masks[12];
 static AppTimer *s_notice_timer;
 static AppTimer *s_clock_timer;
 static bool s_wall_clock_subscribed;
+static bool s_auto_clock_drawn;
+static uint64_t s_last_auto_clock_draw_ms;
+static bool s_waiting_for_initial_order;
 static char s_message_title[40];
 static char s_message_body[120];
 static char s_notice[48];
@@ -435,13 +438,10 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
   }
 
   if (!no_clock && mode != 2 && mode != 3 && mode != 4) {
-    int32_t fraction = game->period > 0 ? (int32_t)((int64_t)remaining * 1000 / game->period) : 0;
-    if (fraction < 0) fraction = 0;
-    if (fraction > 1000) fraction = 1000;
     // The bar drains from the opposite side on the opponent's turn, which matters most on B&W displays.
     const bool reversed = !prv_user_to_move(game);
     if (PBL_IF_ROUND_ELSE(true, false)) {
-      const int32_t angle = (int32_t)(360 * fraction / 1000);
+      const int32_t angle = clock_schedule_progress(remaining, game->period, 360);
       if (angle > 0) {
         const int32_t start = reversed ? 630 - angle : 270;
         graphics_context_set_fill_color(ctx, colors.bar);
@@ -449,7 +449,7 @@ static void prv_draw_status(GContext *ctx, const Game *game, GRect bounds,
                              DEG_TO_TRIGANGLE(start), DEG_TO_TRIGANGLE(start + angle));
       }
     } else {
-      const int16_t width = bounds.size.w * fraction / 1000;
+      const int16_t width = clock_schedule_progress(remaining, game->period, bounds.size.w);
       graphics_context_set_fill_color(ctx, colors.bar);
       graphics_fill_rect(ctx, GRect(reversed ? bounds.size.w - width : 0,
                                     status_rect.origin.y + status_rect.size.h - 2,
@@ -596,19 +596,36 @@ static void prv_capture_outgoing(void) {
 #endif
 
 static void prv_schedule_clock(void);
+static void prv_clock_changed(void *context);
+
+static void prv_auto_clock_changed(void) {
+  time_t now;
+  uint16_t millis;
+  time_ms(&now, &millis);
+  const uint64_t now_ms = (uint64_t)now * 1000 + millis;
+  const uint32_t throttle = s_auto_clock_drawn ?
+    clock_schedule_throttle(now_ms, s_last_auto_clock_draw_ms) : 0;
+  if (throttle) {
+    if (s_clock_timer) app_timer_cancel(s_clock_timer);
+    s_clock_timer = app_timer_register(throttle, prv_clock_changed, NULL);
+    return;
+  }
+  s_auto_clock_drawn = true;
+  s_last_auto_clock_draw_ms = now_ms;
+  if (s_layer) layer_mark_dirty(s_layer);
+  prv_schedule_clock();
+}
 
 static void prv_wall_clock_tick(struct tm *tick_time, TimeUnits units_changed) {
   (void)tick_time;
   (void)units_changed;
-  if (s_layer) layer_mark_dirty(s_layer);
-  prv_schedule_clock();
+  prv_auto_clock_changed();
 }
 
 static void prv_clock_changed(void *context) {
   (void)context;
   s_clock_timer = NULL;
-  if (s_layer) layer_mark_dirty(s_layer);
-  prv_schedule_clock();
+  prv_auto_clock_changed();
 }
 
 static void prv_schedule_clock(void) {
@@ -636,7 +653,8 @@ static void prv_schedule_clock(void) {
   uint16_t millis;
   time_ms(&now, &millis);
   int32_t delay = clock_schedule_indicators(game, mode, modes, s_show_message,
-                                             s_notice[0] != '\0', details, (int32_t)now);
+                                             s_notice[0] != '\0', details, (int32_t)now,
+                                             PBL_IF_ROUND_ELSE(360, bounds.size.w));
   if (visible == VISIBLE_CLOCK_GAME) {
     const int32_t remaining = game->deadline - (int32_t)now;
     const bool bold = prv_user_to_move(game);
@@ -666,8 +684,9 @@ static void prv_schedule_clock(void) {
   }
   if (delay > 0) {
     if (delay > 4294967) delay = 4294967;
-    s_clock_timer = app_timer_register((uint32_t)delay * 1000 - millis,
-                                       prv_clock_changed, NULL);
+    uint32_t delay_ms = (uint32_t)delay * 1000 - millis;
+    if (delay_ms < 1000) delay_ms = 1000;
+    s_clock_timer = app_timer_register(delay_ms, prv_clock_changed, NULL);
   }
 }
 
@@ -948,6 +967,7 @@ static void prv_window_load(Window *window) {
 }
 
 static void prv_window_unload(Window *window) {
+  s_auto_clock_drawn = false;
   if (s_wall_clock_subscribed) {
     tick_timer_service_unsubscribe();
     s_wall_clock_subscribed = false;
@@ -992,6 +1012,7 @@ static void prv_window_unload(Window *window) {
 }
 
 void main_window_init(void) {
+  s_waiting_for_initial_order = true;
   s_status_mode = settings_status_mode();
   snprintf(s_message_title, sizeof(s_message_title), "%s", l10n(STR_LOADING));
   snprintf(s_message_body, sizeof(s_message_body), "Fetching games...");
@@ -1018,6 +1039,11 @@ void main_window_data_changed(void) {
   if (s_transition && !settings_animations()) {
     animation_unschedule(s_transition);
   }
+  if (s_waiting_for_initial_order) {
+    if (s_layer) layer_mark_dirty(s_layer);
+    prv_schedule_clock();
+    return;
+  }
   if (game_model_count()) {
     s_show_message = false;
     s_message_title[0] = '\0';
@@ -1035,7 +1061,13 @@ void main_window_data_changed(void) {
   prv_schedule_clock();
 }
 
+void main_window_games_loaded(void) {
+  s_waiting_for_initial_order = false;
+  main_window_data_changed();
+}
+
 void main_window_show_message(const char *title, const char *body, uint8_t severity) {
+  s_waiting_for_initial_order = false;
   snprintf(s_message_title, sizeof(s_message_title), "%s", title ? title : "");
   snprintf(s_message_body, sizeof(s_message_body), "%s", body ? body : "");
   s_severity = severity;

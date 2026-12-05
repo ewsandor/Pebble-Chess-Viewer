@@ -148,10 +148,10 @@ function normalizeGame(game, username, ended) {
   }
 }
 
-function fetchGames(username, includeFinished, onSupplementalError) {
+function fetchGames(username, includeFinished, onSupplementalError, revalidate) {
   const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
   const ongoingUrl = base + '?ongoing=true&finished=false&lastFen=true&moves=true&clocks=true&opening=false';
-  return net.request(ongoingUrl, {accept: 'application/x-ndjson'}).then(function(response) {
+  return net.request(ongoingUrl, {accept: 'application/x-ndjson', revalidate: revalidate}).then(function(response) {
     const ongoing = readNdjson(response.body).map(function(game) {
       return normalizeGame(game, username, false);
     }).filter(Boolean);

@@ -79,6 +79,13 @@ test('honors freshness, validators, missing bodies, and retry-after', async func
     replies.push({status: 200, body: 'newer'});
     assert.equal((await net.request('https://other.test/quota')).body, 'newer');
     assert.equal(requests[requests.length - 1].headers['If-None-Match'], undefined);
+    replies.push({status: 200, body: 'cached', headers: {
+      'Cache-Control': 'max-age=60', ETag: '"startup"'
+    }});
+    await net.request('https://other.test/startup');
+    replies.push({status: 304, headers: {'Cache-Control': 'max-age=60'}});
+    assert.equal((await net.request('https://other.test/startup', {revalidate: true})).body, 'cached');
+    assert.equal(requests[requests.length - 1].headers['If-None-Match'], '"startup"');
   } finally {
     Date.now = now;
     delete global.localStorage;

@@ -178,14 +178,14 @@ function fillRatings(games, username, onRateLimit) {
   });
 }
 
-function fetchGames(username, includeArchive, onRateLimit) {
+function fetchGames(username, includeArchive, onRateLimit, revalidate) {
   const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games';
   let limited = false;
   function recordRateLimit(error) {
     if (!limited && onRateLimit) onRateLimit(error);
     limited = true;
   }
-  return net.request(url).then(function(response) {
+  return net.request(url, {revalidate: revalidate}).then(function(response) {
     return fillRatings(parseGames(response).map(function(game) {
       return normalizeGame(game, username, false);
     }).filter(Boolean), username, recordRateLimit);
