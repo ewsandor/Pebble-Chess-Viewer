@@ -30,7 +30,7 @@ function readNdjson(body) {
 function timeControlLabel(game, period) {
   if (game.daysPerTurn) return 'Correspondence ' + game.daysPerTurn + 'd';
   if (game.clock) {
-    const initial = Math.floor(game.clock.limit / 60);
+    const initial = Math.floor((game.clock.initial || game.clock.limit || 0) / 60);
     const increment = game.clock.increment || 0;
     return (game.speed || 'Live') + ' ' + initial + (increment ? '+' + increment : '');
   }
@@ -64,7 +64,7 @@ function normalizeGame(game, username, ended) {
     const correspondence = Number(game.daysPerTurn) > 0;
     const lastMoveAt = Number(game.lastMoveAt) || 0;
     const period = correspondence ? Number(game.daysPerTurn) * 86400 :
-      Number(game.clock && game.clock.limit) || 0;
+      Number(game.clock && (game.clock.initial || game.clock.limit)) || 0;
     let deadline = 0;
     let userClock = period;
     let opponentClock = period;
@@ -78,16 +78,17 @@ function normalizeGame(game, username, ended) {
 
     if (correspondence && lastMoveAt) {
       deadline = Math.floor(lastMoveAt / 1000 + period);
-    } else if (game.clock && Array.isArray(game.clocks)) {
-      const now = Math.floor(Date.now() / 1000);
-      const elapsed = Math.max(0, (Date.now() - lastMoveAt) / 1000);
+    } else if (game.clock && Array.isArray(game.clocks) && lastMoveAt) {
       const sideToMoveWhite = fields[1] === 'w';
-      const rawWhite = Number(game.clocks[0]) / 100;
-      const rawBlack = Number(game.clocks[1]) / 100;
-      userClock = Math.max(0, (userWhite ? rawWhite : rawBlack) - elapsed);
-      opponentClock = Math.max(0, (userWhite ? rawBlack : rawWhite));
+      const count = game.clocks.length;
+      const last = count ? Number(game.clocks[count - 1]) / 100 : period;
+      const previous = count > 1 ? Number(game.clocks[count - 2]) / 100 : period;
+      const rawWhite = sideToMoveWhite ? previous : last;
+      const rawBlack = sideToMoveWhite ? last : previous;
+      userClock = Math.max(0, userWhite ? rawWhite : rawBlack);
+      opponentClock = Math.max(0, userWhite ? rawBlack : rawWhite);
       const activeClock = sideToMoveWhite ? rawWhite : rawBlack;
-      deadline = now + Math.max(0, activeClock - elapsed);
+      deadline = Math.floor(lastMoveAt / 1000 + Math.max(0, activeClock));
       flags |= 16;
     } else if (!ended && !correspondence) {
       flags |= 32;
@@ -147,26 +148,39 @@ function normalizeGame(game, username, ended) {
   }
 }
 
-function fetchGames(username, includeFinished) {
+function fetchFinished(username) {
+  const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
+  const finishedUrl = base + '?finished=true&ongoing=false&max=10&lastFen=true&moves=true&clocks=true&opening=false';
+  return net.request(finishedUrl, {accept: 'application/x-ndjson'}).then(function(response) {
+    return readNdjson(response.body).map(function(game) {
+      return normalizeGame(game, username, true);
+    }).filter(Boolean);
+  });
+}
+
+function fetchGames(username, includeFinished, onSupplementalError, revalidate) {
   const base = 'https://lichess.org/api/games/user/' + encodeURIComponent(username);
   const ongoingUrl = base + '?ongoing=true&finished=false&lastFen=true&moves=true&clocks=true&opening=false';
-  return net.request(ongoingUrl, {accept: 'application/x-ndjson'}).then(function(response) {
+  return net.request(ongoingUrl, {accept: 'application/x-ndjson', revalidate: revalidate}).then(function(response) {
     const ongoing = readNdjson(response.body).map(function(game) {
       return normalizeGame(game, username, false);
     }).filter(Boolean);
     if (!includeFinished) return ongoing;
-    const finishedUrl = base + '?finished=true&ongoing=false&max=10&lastFen=true&moves=true&clocks=true&opening=false';
-    return net.request(finishedUrl, {accept: 'application/x-ndjson'}).then(function(finishedResponse) {
-      const ended = readNdjson(finishedResponse.body).map(function(game) {
-        return normalizeGame(game, username, true);
-      }).filter(Boolean);
+    return fetchFinished(username).then(function(ended) {
       return ongoing.concat(ended);
+    }).catch(function(error) {
+      if (onSupplementalError) onSupplementalError(error);
+      if (error.code !== 'RATE_LIMIT') {
+        console.warn('Unable to fetch Lichess finished games: ' + (error.code || error.message));
+      }
+      return ongoing;
     });
   });
 }
 
 module.exports = {
   fetchGames: fetchGames,
+  fetchFinished: fetchFinished,
   normalizeGame: normalizeGame,
   readNdjson: readNdjson
 };

@@ -133,7 +133,7 @@ function statsRating(stats, category) {
 }
 
 // The active-games endpoint omits ratings, so look them up from each player's stats.
-function fillRatings(games, username) {
+function fillRatings(games, username, onRateLimit) {
   const missing = games.filter(function(game) {
     return !game.userRating || !game.oppRating;
   });
@@ -149,15 +149,20 @@ function fillRatings(games, username) {
   const now = Date.now();
   return Promise.all(names.map(function(name) {
     const cached = opponentStats[name];
-    if (name !== self && cached && now - cached.at < OPPONENT_STATS_TTL_MS) {
+    if (cached && now - cached.at < (name === self ? 5 * 60 * 1000 : OPPONENT_STATS_TTL_MS)) {
       stats[name] = cached.stats;
       return null;
     }
     const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(name) + '/stats';
     return net.request(url).then(function(response) {
       stats[name] = net.parseJson(response);
-      if (name !== self) opponentStats[name] = {at: now, stats: stats[name]};
+      opponentStats[name] = {at: now, stats: stats[name]};
     }).catch(function(error) {
+      if (error.code === 'RATE_LIMIT') {
+        if (!onRateLimit) throw error;
+        onRateLimit(error);
+        return;
+      }
       console.warn('Unable to fetch Chess.com ratings for ' + name + ': ' + (error.code || error.message));
     });
   })).then(function() {
@@ -173,31 +178,46 @@ function fillRatings(games, username) {
   });
 }
 
-function fetchGames(username, includeArchive) {
-  const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games';
-  return net.request(url).then(function(response) {
-    return fillRatings(parseGames(response).map(function(game) {
-      return normalizeGame(game, username, false);
-    }).filter(Boolean), username);
-  }).then(function(active) {
-    if (!includeArchive) return active;
-
-    const now = new Date();
-    const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-    const urls = [monthUrl(username, now), monthUrl(username, previous)];
-    return Promise.all(urls.map(function(archiveUrl) {
-      return net.request(archiveUrl).then(parseGames).catch(function(error) {
-        console.warn('Unable to fetch Chess.com archive: ' + error.code);
+function fetchArchive(username, onRateLimit) {
+  const now = new Date();
+  const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const urls = [monthUrl(username, now), monthUrl(username, previous)];
+  return Promise.all(urls.map(function(archiveUrl) {
+    return net.request(archiveUrl).then(parseGames).catch(function(error) {
+      if (error.code === 'RATE_LIMIT') {
+        if (onRateLimit) onRateLimit(error);
         return [];
+      }
+      console.warn('Unable to fetch Chess.com archive: ' + error.code);
+      return [];
+    });
+  })).then(function(archives) {
+    const ended = [];
+    archives.forEach(function(games) {
+      games.forEach(function(game) {
+        const normalized = normalizeGame(game, username, true);
+        if (normalized) ended.push(normalized);
       });
-    })).then(function(archives) {
-      const ended = [];
-      archives.forEach(function(games) {
-        games.forEach(function(game) {
-          const normalized = normalizeGame(game, username, true);
-          if (normalized) ended.push(normalized);
-        });
-      });
+    });
+    return ended;
+  });
+}
+
+function fetchGames(username, includeArchive, onRateLimit, revalidate, skipRatings) {
+  const url = 'https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games';
+  let limited = false;
+  function recordRateLimit(error) {
+    if (!limited && onRateLimit) onRateLimit(error);
+    limited = true;
+  }
+  return net.request(url, {revalidate: revalidate}).then(function(response) {
+    const active = parseGames(response).map(function(game) {
+      return normalizeGame(game, username, false);
+    }).filter(Boolean);
+    return skipRatings ? active : fillRatings(active, username, recordRateLimit);
+  }).then(function(active) {
+    if (!includeArchive || limited) return active;
+    return fetchArchive(username, recordRateLimit).then(function(ended) {
       return active.concat(ended);
     });
   });
@@ -205,6 +225,7 @@ function fetchGames(username, includeArchive) {
 
 module.exports = {
   fetchGames: fetchGames,
+  fetchArchive: fetchArchive,
   fillRatings: fillRatings,
   normalizeGame: normalizeGame,
   periodSeconds: periodSeconds

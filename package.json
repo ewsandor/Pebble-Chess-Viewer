@@ -1,7 +1,7 @@
 {
   "name": "chess-viewer",
   "author": "Sandor Laboratories",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "keywords": ["pebble-app"],
   "private": true,
   "license": "MIT",

@@ -156,29 +156,43 @@ function sendOrder(games, total) {
   });
 }
 
+function gameFingerprint(payload) {
+  if ((payload.FLAGS & 16) && !(payload.FLAGS & 4)) {
+    const clocks = payload.CLOCKS.slice();
+    // The watch computes the running clock from DEADLINE, not this snapshot.
+    const activeOffset = (payload.FLAGS & 2) ? 0 : 4;
+    clocks.fill(0, activeOffset, activeOffset + 4);
+    return JSON.stringify(Object.assign({}, payload, {CLOCKS: clocks}));
+  }
+  return JSON.stringify(payload);
+}
+
 function syncGames(games, total) {
   const visible = games.slice(0, capacity);
   const current = {};
   const operations = [];
 
   visible.forEach(function(game) {
-    const id = hashKey(game.key);
-    const fingerprint = JSON.stringify(game);
-    current[id] = fingerprint;
-    if (sent[id] !== fingerprint) {
-      operations.push(function() {
-        return sendWithRetry(upsertPayload(game), 1).then(function() {
-          sent[id] = fingerprint;
-        });
-      });
-    }
+    current[hashKey(game.key)] = true;
   });
-
   Object.keys(sent).forEach(function(id) {
     if (!current[id]) {
       operations.push(function() {
         return sendWithRetry({MSG: MESSAGE.GAME_REMOVE, GAME_ID: Number(id)}, 1).then(function() {
           delete sent[id];
+        });
+      });
+    }
+  });
+
+  visible.forEach(function(game) {
+    const id = hashKey(game.key);
+    const payload = upsertPayload(game);
+    const fingerprint = gameFingerprint(payload);
+    if (sent[id] !== fingerprint) {
+      operations.push(function() {
+        return sendWithRetry(payload, 1).then(function() {
+          sent[id] = fingerprint;
         });
       });
     }
@@ -212,6 +226,10 @@ module.exports = {
   hashKey: hashKey,
   setCapacity: setCapacity,
   getCapacity: getCapacity,
+  reset: function() {
+    sent = {};
+    lastOrder = '';
+  },
   sendSettings: sendSettings,
   sendStatus: sendStatus,
   syncGames: syncGames,

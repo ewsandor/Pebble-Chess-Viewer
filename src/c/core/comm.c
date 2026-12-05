@@ -190,7 +190,7 @@ static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
         }
       }
       game_model_set_order(ids, count, total ? total->value->uint16 : count);
-      main_window_data_changed();
+      main_window_games_loaded();
       glance_update();
       break;
     }
