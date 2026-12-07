@@ -35,6 +35,7 @@ bool game_model_init(void);
 void game_model_deinit(void);
 uint16_t game_model_capacity(void);
 bool game_model_upsert(const Game *game);
+bool game_model_selected_opponent_moved(const Game *game);
 void game_model_remove(uint32_t id);
 void game_model_set_order(const uint32_t *ids, uint16_t count, uint16_t total);
 uint16_t game_model_count(void);
@@ -45,4 +46,3 @@ void game_model_select(uint16_t index);
 void game_model_start_at_end(bool enabled);
 void game_model_clear(void);
 int32_t game_model_clock_remaining(const Game *game, bool user, int32_t now);
-

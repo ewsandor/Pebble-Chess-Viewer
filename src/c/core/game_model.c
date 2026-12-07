@@ -74,6 +74,20 @@ uint16_t game_model_capacity(void) {
   return s_capacity;
 }
 
+bool game_model_selected_opponent_moved(const Game *game) {
+  const Game *previous = game_model_get(s_selected);
+  if (!game || !previous || !game->id || previous->id != game->id ||
+      (previous->flags & (GAME_FLAG_USER_TO_MOVE | GAME_FLAG_ENDED)) ||
+      memcmp(previous->board, game->board, sizeof(game->board)) == 0) {
+    return false;
+  }
+  if (game->flags & GAME_FLAG_ENDED) {
+    return !!(game->flags & GAME_FLAG_WHITE_TO_MOVE) ==
+           !!(game->flags & GAME_FLAG_USER_WHITE);
+  }
+  return (game->flags & GAME_FLAG_USER_TO_MOVE) != 0;
+}
+
 bool game_model_upsert(const Game *game) {
   if (!s_games || !game || !game->id) {
     return false;

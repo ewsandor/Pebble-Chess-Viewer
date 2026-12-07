@@ -133,6 +133,7 @@ static void prv_receive_upsert(DictionaryIterator *iterator) {
   prv_copy_string(game.tc_label, sizeof(game.tc_label),
                   dict_find(iterator, MESSAGE_KEY_TC_LABEL));
 
+  main_window_game_will_update(&game);
   if (!game_model_upsert(&game)) {
     CV_LOG_WARNING("No slot available for game %lu", (unsigned long)game.id);
   }
