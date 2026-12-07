@@ -263,9 +263,12 @@ static void test_selected_opponent_move(void) {
   game.flags |= GAME_FLAG_USER_TO_MOVE;
   assert(game_model_upsert(&game));
   update.board[0] = 1;
+  assert(game_model_selected_opponent_moved(&update));
+  update.flags = GAME_FLAG_USER_WHITE;
   assert(!game_model_selected_opponent_moved(&update));
   game.flags = GAME_FLAG_USER_WHITE | GAME_FLAG_ENDED;
   assert(game_model_upsert(&game));
+  update.flags |= GAME_FLAG_USER_TO_MOVE;
   assert(!game_model_selected_opponent_moved(&update));
 
   game.flags = 0;

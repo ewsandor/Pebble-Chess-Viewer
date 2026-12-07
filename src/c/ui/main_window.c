@@ -1037,7 +1037,7 @@ void main_window_deinit(void) {
 
 void main_window_game_will_update(const Game *game) {
   if (s_window && s_layer && window_stack_get_top_window() == s_window &&
-      !s_show_message && !s_transition &&
+      !s_show_message &&
       !(PBL_IF_ROUND_ELSE(true, false) &&
         layer_get_bounds(s_layer).size.w < 200 && s_details) &&
       game_model_selected_opponent_moved(game) && !quiet_time_is_active()) {

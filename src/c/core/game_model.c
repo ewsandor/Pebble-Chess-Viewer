@@ -77,7 +77,7 @@ uint16_t game_model_capacity(void) {
 bool game_model_selected_opponent_moved(const Game *game) {
   const Game *previous = game_model_get(s_selected);
   if (!game || !previous || !game->id || previous->id != game->id ||
-      (previous->flags & (GAME_FLAG_USER_TO_MOVE | GAME_FLAG_ENDED)) ||
+      (previous->flags & GAME_FLAG_ENDED) ||
       memcmp(previous->board, game->board, sizeof(game->board)) == 0) {
     return false;
   }
