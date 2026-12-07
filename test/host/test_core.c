@@ -227,6 +227,63 @@ static void test_game_model(void) {
   game_model_deinit();
 }
 
+static void test_selected_opponent_move(void) {
+  assert(game_model_init());
+  Game game = make_game(1);
+  game.flags = GAME_FLAG_USER_WHITE;
+  assert(!game_model_selected_opponent_moved(&game));
+  assert(game_model_upsert(&game));
+  const uint32_t order[] = {1, 2};
+  Game other = make_game(2);
+  assert(game_model_upsert(&other));
+  game_model_set_order(order, 2, 2);
+
+  Game update = game;
+  update.board[0] = 1;
+  update.flags |= GAME_FLAG_USER_TO_MOVE | GAME_FLAG_WHITE_TO_MOVE;
+  assert(game_model_selected_opponent_moved(&update));
+  assert(!game_model_selected_opponent_moved(NULL));
+  update.id = 2;
+  assert(!game_model_selected_opponent_moved(&update));
+  update.id = 1;
+  update.board[0] = 0;
+  assert(!game_model_selected_opponent_moved(&update));
+  update.board[0] = 1;
+  update.flags &= ~GAME_FLAG_USER_TO_MOVE;
+  assert(!game_model_selected_opponent_moved(&update));
+
+  update.flags |= GAME_FLAG_ENDED;
+  assert(game_model_selected_opponent_moved(&update));
+  update.flags &= ~GAME_FLAG_WHITE_TO_MOVE;
+  assert(!game_model_selected_opponent_moved(&update));
+  update = game;
+  update.flags |= GAME_FLAG_ENDED | GAME_FLAG_WHITE_TO_MOVE;
+  assert(!game_model_selected_opponent_moved(&update));
+
+  game.flags |= GAME_FLAG_USER_TO_MOVE;
+  assert(game_model_upsert(&game));
+  update.board[0] = 1;
+  assert(game_model_selected_opponent_moved(&update));
+  update.flags = GAME_FLAG_USER_WHITE;
+  assert(!game_model_selected_opponent_moved(&update));
+  game.flags = GAME_FLAG_USER_WHITE | GAME_FLAG_ENDED;
+  assert(game_model_upsert(&game));
+  update.flags |= GAME_FLAG_USER_TO_MOVE;
+  assert(!game_model_selected_opponent_moved(&update));
+
+  game.flags = 0;
+  assert(game_model_upsert(&game));
+  update = game;
+  update.board[0] = 1;
+  update.flags = GAME_FLAG_ENDED;
+  assert(game_model_selected_opponent_moved(&update));
+  update.flags |= GAME_FLAG_WHITE_TO_MOVE;
+  assert(!game_model_selected_opponent_moved(&update));
+  game_model_select(1);
+  assert(!game_model_selected_opponent_moved(&update));
+  game_model_deinit();
+}
+
 static void test_time_format(void) {
   char buffer[24];
 
@@ -341,6 +398,7 @@ int main(void) {
   test_indicator_scheduling();
   test_progress_boundaries();
   test_game_model();
+  test_selected_opponent_move();
   test_time_format();
   test_clocks();
   test_move_tail();

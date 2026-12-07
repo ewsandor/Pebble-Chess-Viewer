@@ -46,7 +46,7 @@ function request(url, options) {
       xhr.open('GET', url, true);
       xhr.timeout = requestOptions.timeout || 20000;
       xhr.setRequestHeader('Accept', requestOptions.accept || 'application/json');
-      xhr.setRequestHeader('X-Requested-With', 'Pebble-Chess-Viewer/0.2.1');
+      xhr.setRequestHeader('X-Requested-With', 'Pebble-Chess-Viewer/0.3.0');
       const etag = !unconditional && cached !== null && store.getEtag(url);
       if (etag) {
         xhr.setRequestHeader('If-None-Match', etag);
@@ -54,7 +54,7 @@ function request(url, options) {
       const modified = !unconditional && cached !== null && store.getLastModified(url);
       if (modified) xhr.setRequestHeader('If-Modified-Since', modified);
       try {
-        xhr.setRequestHeader('User-Agent', 'Pebble-Chess-Viewer/0.2.1');
+        xhr.setRequestHeader('User-Agent', 'Pebble-Chess-Viewer/0.3.0');
       } catch (error) {
         log.debug('User-Agent header unavailable', error.message);
       }

@@ -81,6 +81,8 @@ up to 10 seconds for active-game refreshes before displaying available cached
 games; any completed source updates are included. Ratings and completed-game
 history are updated in the background without delaying the first display.
 A refresh that finishes later updates the display and normal polling continues.
+When an opponent moves in the game currently shown on the board, the watch
+gives a short vibration unless Quiet Time is active.
 Chess.com's public API exposes ongoing daily games, not live-game positions; Lichess delays public
 ongoing-game exports by 3–60 seconds. A manual refresh also respects cooldowns.
 
