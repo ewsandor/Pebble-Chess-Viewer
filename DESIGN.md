@@ -1408,6 +1408,13 @@ Adapted from PushTo Tool:
 Both workflows pin Node.js, `pebble-tool` 5.3.0 and Pebble SDK 4.44. Emulator checks remain
 manual because the hosted build workflow does not provision the QEMU emulator.
 
+The `store-screenshots` job runs `test/emulator/warmup.py` before capturing: the old diorite and
+aplite firmware can reset ("Event Queue Full") when an install lands soon after a boot, so the
+warm-up waits until the firmware has been up 60 s, installs the capture PBW with retries, and the
+capture (`--skip-install`) then attaches logs and restarts the app. The capture retries startup
+once only when the firmware console proves a reset, and writes `report.json` with a diagnostics
+verdict next to `console.log` in the uploaded logs.
+
 ### 15.4 Build variants (A-23)
 
 `wscript` adds a `--mode` option, with `release` as the default:

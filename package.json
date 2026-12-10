@@ -10,7 +10,8 @@
     "build:fixtures": "pebble build -- --mode=fixtures",
     "test:host": "bash test/host/run.sh",
     "test": "node --test test/pkjs/*.test.js",
-    "test:all": "npm run test:host && npm test"
+    "test:emulator": "python3 -m unittest discover -s test/emulator -v",
+    "test:all": "npm run test:host && npm test && npm run test:emulator"
   },
   "engines": {
     "node": ">=18"

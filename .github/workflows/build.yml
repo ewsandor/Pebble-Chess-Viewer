@@ -166,12 +166,18 @@ jobs:
         with:
           name: pbw-store-capture
           path: dist
+      - name: Warm up emulator
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          python3 test/emulator/warmup.py --platform "$PLATFORM" --pbw dist/chess-viewer-store.pbw --report "store-screenshots/logs/$PLATFORM/warmup.json"
       - name: Capture store screenshots
         run: |
           python3 test/emulator/store_screenshots.py \
             --platform "${{ matrix.platform }}" \
             --pbw "dist/chess-viewer-store.pbw" \
-            --output store-screenshots
+            --output store-screenshots --skip-install
       - name: Upload store screenshots
         uses: actions/upload-artifact@v6
         with:

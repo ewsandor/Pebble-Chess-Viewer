@@ -14,8 +14,9 @@ npm run test:all
 pebble build
 ```
 
-`npm run test:all` runs the host-side C tests and phone-side JavaScript tests.
-`npm test` runs only the JavaScript tests.
+`npm run test:all` runs the host-side C tests, phone-side JavaScript tests, and
+the emulator-script Python tests. `npm test` runs only the JavaScript tests and
+`npm run test:emulator` only the Python tests (no emulator needed).
 
 The regular build targets aplite, basalt, chalk, diorite, emery, flint, and
 gabbro. To build an unoptimized debug app with a separate UUID, run:
@@ -48,9 +49,20 @@ To capture locally, use a dedicated emulator (the capture app stores settings):
 
 ```sh
 pebble build -- --mode=store
+python3 test/emulator/warmup.py --platform emery \
+  --pbw build/chess-viewer-store.pbw --report store-screenshots/logs/emery/warmup.json
 python3 test/emulator/store_screenshots.py --platform emery \
-  --pbw build/chess-viewer-store.pbw --output store-screenshots
+  --pbw build/chess-viewer-store.pbw --output store-screenshots --skip-install
 ```
+
+The old diorite and aplite firmware can reset during an app install soon after
+boot, which drops the `pebble install --logs` connection. The warm-up boots the
+emulator, waits until the firmware has been up 60 s, installs the capture app
+(retrying on failure), and the capture then attaches logs and restarts the app
+instead of reinstalling it. If the firmware still resets during startup, the
+capture retries startup once, and only on a proven reset. On failure, check the
+diagnostics verdict in `store-screenshots/logs/<platform>/report.json` and
+`console.log` next to it.
 
 For a release, tag a commit `v<version>` matching `package.json`. CI checks the
 version and runs the build and tests through the sanity check before creating a

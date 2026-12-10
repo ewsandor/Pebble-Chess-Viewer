@@ -13,6 +13,9 @@ import time
 import zipfile
 from pathlib import Path
 
+import emulator_state
+import warmup
+
 SIZES = {
     "aplite": (144, 168), "basalt": (144, 168), "chalk": (180, 180),
     "diorite": (144, 168), "emery": (200, 228), "flint": (144, 168),
@@ -63,8 +66,12 @@ def square(name):
 
 
 class Capture:
-    def __init__(self, platform, pbw, output):
+    def __init__(self, platform, pbw, output, skip_install=False):
         self.platform, self.pbw, self.output = platform, pbw, output
+        self.skip_install = skip_install
+        self.console = None
+        self.qemu_was_running = None
+        self.boot_baseline = 0
         with zipfile.ZipFile(pbw) as package:
             info = json.loads(package.read("appinfo.json"))
         if info["displayName"] != "Chess Viewer Store Capture":
@@ -113,10 +120,10 @@ class Capture:
     def mark(self):
         return (self.output / "app.log").stat().st_size
 
-    def start(self):
+    def start(self, restart=False):
         self.output.mkdir(parents=True, exist_ok=True)
-        self.command_log = (self.output / "commands.log").open("w")
-        self.log = (self.output / "app.log").open("w")
+        if self.command_log is None or self.command_log.closed:
+            self.command_log = (self.output / "commands.log").open("a" if restart else "w")
         ready = subprocess.run(
             self.args("repl"),
             input=("pebble.send_and_read(protocol.AppRunState("
@@ -127,15 +134,79 @@ class Capture:
         self.command_log.flush()
         if ready.returncode or "STORE_WATCH_READY" not in ready.stdout.splitlines():
             raise RuntimeError(f"Watch not ready; see {self.output / 'commands.log'}")
+        self.qemu_was_running = emulator_state.qemu_alive(self.platform)
+        # A restart appends, so the first attempt's evidence is kept.
+        self.console = emulator_state.ConsoleCapture(
+            self.platform, self.output / "console.log", append=restart)
+        self.boot_baseline = self.console.boots() if restart else 0
+        self.console.start()
+        self.log = (self.output / "app.log").open("a" if restart else "w")
+        if restart:
+            self.last_screen_digest = None
+            self.status_mode = 0
         env = dict(os.environ, PYTHONUNBUFFERED="1")
-        self.process = subprocess.Popen(self.args("install", self.pbw, "--logs"),
-                                        stdout=self.log, stderr=subprocess.STDOUT,
-                                        env=env, start_new_session=True)
-        self.wait(r"App install succeeded", timeout=120)
+        offset = self.mark()
+        if self.skip_install:
+            # An install with --logs right after the warm-up's install resets the
+            # old firmware far more often than a plain install, so attach the log
+            # stream and restart the already installed app instead.
+            self.process = subprocess.Popen(self.args("logs"), stdout=self.log,
+                                            stderr=subprocess.STDOUT, env=env,
+                                            start_new_session=True)
+            time.sleep(2)
+            if self.process.poll() is not None:
+                raise RuntimeError(f"Install/log process exited; see {self.output / 'app.log'}")
+            self.set_app_running(False)
+            offset = self.mark()
+            self.set_app_running(True)
+        else:
+            self.process = subprocess.Popen(self.args("install", self.pbw, "--logs"),
+                                            stdout=self.log, stderr=subprocess.STDOUT,
+                                            env=env, start_new_session=True)
+            self.wait(r"App install succeeded", offset, timeout=120)
         if self.platform == "aplite":
             self.screenshot(self.output / "initial.png")
         else:
-            self.wait(r"STORE_SCREEN ", timeout=60)
+            self.wait(r"STORE_SCREEN ", offset, timeout=60)
+
+    def set_app_running(self, running):
+        action = "Start" if running else "Stop"
+        marker = "STORE_APP_START_SENT" if running else "STORE_APP_STOPPED"
+        script = f"""def control():
+    import time
+    from uuid import UUID
+    from libpebble2.exceptions import TimeoutError as ProtocolTimeout
+    target = UUID({self.uuid!r})
+    pebble.send_packet(protocol.AppRunState(data=protocol.AppRunState{action}(uuid=target)))
+    if {running!r}:
+        print({marker!r})
+        return
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            state = pebble.send_and_read(protocol.AppRunState(data=protocol.AppRunStateRequest()), protocol.AppRunState, timeout=5)
+        except ProtocolTimeout:
+            print("Waiting for app run-state acknowledgement", flush=True)
+            continue
+        active = isinstance(state.data, protocol.AppRunStateStart) and state.data.uuid == target
+        if active == {running!r}:
+            print({marker!r})
+            return
+        time.sleep(0.1)
+    raise RuntimeError("App did not reach the requested run state")
+
+control()
+"""
+        args = self.args("repl")
+        self.command_log.write(" ".join(args) + f" # app {action.lower()}\n")
+        self.command_log.flush()
+        result = subprocess.run(args, input=script, text=True, capture_output=True,
+                                timeout=60)
+        self.command_log.write(result.stdout + result.stderr)
+        self.command_log.flush()
+        # The SDK REPL exits zero even when an executed statement raises.
+        if result.returncode or marker not in result.stdout:
+            raise RuntimeError(f"App {action.lower()} failed; see {self.output / 'commands.log'}")
 
     def message(self, integers=None, binary=None, strings=None):
         args = ["--app-uuid", self.uuid]
@@ -191,8 +262,34 @@ class Capture:
                 raise RuntimeError(f"Aplite display did not update; see {path}")
             self.last_screen_digest = digest
 
-    def close(self):
-        if self.process and self.process.poll() is None:
+    def firmware_resets(self):
+        """Firmware resets seen on the console, or None when it was not captured."""
+        if self.console is None or not self.console.connected:
+            return None
+        boots = self.console.boots() - self.boot_baseline
+        # Without a running QEMU the install itself boots the watch: not a reset.
+        return max(0, boots - (0 if self.qemu_was_running else 1))
+
+    def diagnostics(self, stage):
+        alive = emulator_state.qemu_alive(self.platform)
+        resets = self.firmware_resets()
+        captured = resets is not None
+        if resets:
+            verdict = "emulator reset"
+        elif alive is False:
+            verdict = "emulator process exited"
+        elif captured:
+            verdict = "no emulator reset: log connection dropped or app error"
+        else:
+            verdict = "unknown: console not captured"
+        return {"stage": stage, "qemu_alive": alive, "firmware_resets": resets,
+                "reset_reasons": self.console.reset_reasons() if captured else [],
+                "console_captured": captured, "verdict": verdict}
+
+    def stop_logs(self):
+        if self.console is not None:
+            self.console.stop()
+        if self.process is not None and self.process.poll() is None:
             os.killpg(self.process.pid, signal.SIGINT)
             try:
                 self.process.wait(timeout=10)
@@ -201,8 +298,62 @@ class Capture:
                 self.process.wait(timeout=10)
         if self.log:
             self.log.close()
+
+    def close(self):
+        self.stop_logs()
         if self.command_log:
             self.command_log.close()
+
+
+def start_with_retry(capture, label):
+    """Start, retrying once only when the firmware reset during startup.
+
+    App errors and crashes do not reboot the firmware, so they still fail.
+    Returns a record of the retry, or None.
+    """
+    try:
+        capture.start()
+        return None
+    except (RuntimeError, TimeoutError) as error:
+        resets = capture.firmware_resets()
+        if not resets:
+            raise
+        retry = {"error": str(error), "firmware_resets": resets,
+                 "reset_reasons": capture.console.reset_reasons()}
+    print(f"{label}: firmware reset during startup ({retry['error']}); "
+          f"retrying startup once", flush=True)
+    for reason in retry["reset_reasons"]:
+        print(f"  reset reason: {reason}", flush=True)
+    capture.stop_logs()
+    warmup.wait_until_ready(capture.platform, label)
+    time.sleep(warmup.MIN_UPTIME)
+    capture.start(restart=True)
+    return retry
+
+
+def collect_diagnostics(capture, stage):
+    # Collect before any screenshot: pebble commands can relaunch a dead QEMU.
+    try:
+        return capture.diagnostics(stage)
+    except Exception as error:  # Diagnostics must never hide the real failure.
+        return {"stage": stage, "qemu_alive": None, "firmware_resets": None,
+                "reset_reasons": [], "console_captured": False,
+                "verdict": f"unknown: diagnostics failed ({error})"}
+
+
+def print_diagnostics(diagnostics, capture, platform):
+    print(f"{platform}: diagnostics: {diagnostics['verdict']} "
+          f"(stage {diagnostics['stage']}, qemu alive {diagnostics['qemu_alive']}, "
+          f"firmware resets {diagnostics['firmware_resets']})", flush=True)
+    for reason in diagnostics["reset_reasons"]:
+        print(f"  reset reason: {reason}", flush=True)
+    try:
+        capture.command_log.flush()
+    except (AttributeError, ValueError, OSError):
+        pass
+    for name in ("app.log", "commands.log"):
+        print(f"--- {name} (last 30 lines) ---", flush=True)
+        print(emulator_state.printable_tail(capture.output / name, 30), flush=True)
 
 
 def main():
@@ -210,21 +361,47 @@ def main():
     parser.add_argument("--platform", required=True, choices=sorted(SIZES))
     parser.add_argument("--pbw", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--skip-install", action="store_true",
+                        help="The --pbw was just installed by warmup.py: attach logs and "
+                             "restart the app instead of reinstalling it")
     args = parser.parse_args()
     root = args.output.resolve()
-    capture = Capture(args.platform, args.pbw.resolve(strict=True), root / "logs" / args.platform)
+    capture = Capture(args.platform, args.pbw.resolve(strict=True),
+                      root / "logs" / args.platform, args.skip_install)
+    logs = capture.output
     images = root / args.platform
     images.mkdir(parents=True, exist_ok=True)
     scenes = (SCENES[0], SCENES[1], SCENES[4]) if args.platform in MONO else SCENES
+    report = {"platform": args.platform, "success": False}
+    stage = "startup"
     try:
-        capture.start()
+        report["startup_retry"] = start_with_retry(capture, args.platform)
         for index, scene in enumerate(scenes, 1):
+            stage = f"scene {scene['name']}"
             capture.set_scene(scene, index)
             path = images / f"{args.platform}-{scene['name']}.png"
             capture.screenshot(path)
             print(f"{args.platform}: {path}", flush=True)
+        report["success"] = True
+    except Exception as error:
+        report["error"] = str(error)
+        report["diagnostics"] = collect_diagnostics(capture, stage)
+        report["evidence"] = ["app.log", "commands.log", "console.log", "failure.png"]
+        # Best-effort screen capture; it must not hide the real failure.
+        try:
+            subprocess.run(capture.args("screenshot", "--no-open", logs / "failure.png"),
+                           capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        print(f"{args.platform}: FAILED: {error}", flush=True)
+        print_diagnostics(report["diagnostics"], capture, args.platform)
+        raise
     finally:
-        capture.close()
+        try:
+            capture.close()
+        finally:
+            logs.mkdir(parents=True, exist_ok=True)
+            (logs / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":
