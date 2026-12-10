@@ -106,6 +106,25 @@ The application follows the standard Pebble app architecture:
 3. **Data sources**: chess.com and lichess adapters normalize supported games;
    the watch renders supplied positions and does not implement move entry.
 
+## Project Skills
+
+Project skills live in `.claude/skills/`; use them instead of rediscovering these workflows.
+
+- `pebble-build`: SDK setup, the four build modes (release, debug, fixtures, store capture), and per-platform RAM/size checks, especially aplite.
+- `pebble-test`: host C tests, phone-side tests, the store-screenshot capture and its warm-up, and which checks to run for a change.
+- `pebble-debug`: driving the emulator (buttons, screenshots, logs), the fixtures build, and emulator start-up problems (IPv4-only containers, cold boots).
+- `pebble-stack`: the 2 KB app stack budget, static call-depth analysis, the runtime stack probe and the margin test. Use when adding large locals or call depth, or when a watch reboots.
+
+Before capturing store screenshots or driving diorite or aplite right after an emulator
+boot, warm the emulator up so the install does not hit a firmware reset ("Event Queue
+Full"), then skip the capture's own install:
+
+```bash
+python3 test/emulator/warmup.py --platform diorite --pbw build/chess-viewer-store.pbw
+python3 test/emulator/store_screenshots.py --platform diorite \
+  --pbw build/chess-viewer-store.pbw --output store-screenshots --skip-install
+```
+
 ## SDK Documentation
 
 The full Pebble SDK documentation is available at https://developer.repebble.com.
