@@ -369,9 +369,10 @@ test/pkjs/                         Node.js unit tests with synthetic API-like da
 .github/workflows/                 Build and release workflows
 ```
 
-The platform differences (layout, color, round, glance, capacity) are isolated in
-`platform.h`. It uses `PBL_PLATFORM_*`, `PBL_COLOR`/`PBL_BW` and `PBL_ROUND` macros, so
-limitations on older hardware cannot affect emery or gabbro (HW-3).
+The platform differences (layout, color, round, glance, capacity) are compile-time
+branches on `PBL_PLATFORM_*`, `PBL_COLOR` and `PBL_IF_ROUND_ELSE`, mostly in
+`src/c/ui/main_window.c` and `theme.c`, so limitations on older hardware cannot affect
+emery or gabbro (HW-3).
 
 ### 5.5 Coding conventions
 
@@ -1405,7 +1406,7 @@ Adapted from PushTo Tool:
 | `build.yml` | pull request, push | Host and PKJS tests, then build all platforms; upload the `.pbw` artifact. |
 | `release.yml` | tag `v*` | Host and PKJS tests, build all platforms, then publish the `.pbw` and required license notices. |
 
-Both workflows pin Node.js, `pebble-tool` 5.3.0 and Pebble SDK 4.44 (pinned in `tools/setup_env.sh`). Emulator checks remain
+Both workflows pin Node.js, `pebble-tool` 5.2.0 and Pebble SDK 4.44 (pinned in `tools/setup_env.sh`). Emulator checks remain
 manual because the hosted build workflow does not provision the QEMU emulator.
 
 ### 15.4 Build variants (A-23)
