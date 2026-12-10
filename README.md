@@ -6,10 +6,12 @@ with best-effort Chess960 move indicators. Other variants are skipped.
 
 ## Build and test
 
-Requirements: Pebble SDK 4.44, pebble-tool 5.x, Node.js 18 or newer, and npm.
+Requirements: Node.js, npm and Python 3.10-3.13. Run `tools/setup_env.sh` to
+install pebble-tool, the Pebble SDK and the npm dependencies; the versions are
+pinned in that script.
 
 ```sh
-npm install
+tools/setup_env.sh
 npm run test:all
 pebble build
 ```
@@ -31,6 +33,31 @@ and uses a separate test UUID.
 
 Install a build on an emulator with `pebble install --emulator <platform>`. In
 headless environments, include `--vnc` on every emulator command.
+
+### Quick start for coding agents and sandboxes
+
+- GitHub Copilot runs `.github/workflows/copilot-setup-steps.yml` automatically,
+  which calls `tools/setup_env.sh`.
+- Any other sandbox: run `tools/setup_env.sh` in its setup step.
+- A sandbox with a network allowlist needs `sdk.repebble.com` and
+  `dash.repebble.com` (SDK download), `api.ipify.org` (emulator phone
+  simulator) and `developer.repebble.com` (SDK docs), plus the npm and PyPI
+  registries. No repository script fetches from other hosts; the host tests
+  and the fixtures build need no network.
+- Claude Code cloud environments: set the environment's setup script to run the
+  repository script. It starts in the directory that holds the checkouts, so use
+  `for d in */; do [ -x "$d/tools/setup_env.sh" ] && "$d/tools/setup_env.sh"; done; true`.
+- Personal agent preferences belong in each person's own environment or user
+  configuration, not in this repository.
+
+#### IPv4-only containers
+
+Some sandboxes have no IPv6. There, `pebble install` fails with
+`[Errno 111] Connection refused` because the emulator's phone simulator asks
+gevent for an IPv6 wildcard listener. `tools/setup_env.sh` detects this and
+installs a small shim into pebble-tool's Python environment (run `pebble kill`
+afterwards if an emulator is already running). Reinstalling pebble-tool removes
+the shim; rerun the script to restore it.
 
 ## Store screenshots and releases
 
