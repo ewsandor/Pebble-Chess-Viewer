@@ -4,7 +4,7 @@
 # Idempotent. Needs outbound HTTPS (see README "Quick start for coding agents").
 set -euo pipefail
 
-PEBBLE_TOOL_VERSION="${PEBBLE_TOOL_VERSION:-5.3.0}"
+PEBBLE_TOOL_VERSION="${PEBBLE_TOOL_VERSION:-5.2.0}"
 PEBBLE_SDK_VERSION="${PEBBLE_SDK_VERSION:-4.44}"
 
 case "${1:-}" in

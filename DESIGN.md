@@ -1406,7 +1406,7 @@ Adapted from PushTo Tool:
 | `build.yml` | pull request, push | Host and PKJS tests, then build all platforms; upload the `.pbw` artifact. |
 | `release.yml` | tag `v*` | Host and PKJS tests, build all platforms, then publish the `.pbw` and required license notices. |
 
-Both workflows pin Node.js, `pebble-tool` 5.3.0 and Pebble SDK 4.44 (pinned in `tools/setup_env.sh`). Emulator checks remain
+Both workflows pin Node.js, `pebble-tool` 5.2.0 and Pebble SDK 4.44 (pinned in `tools/setup_env.sh`). Emulator checks remain
 manual because the hosted build workflow does not provision the QEMU emulator.
 
 ### 15.4 Build variants (A-23)
