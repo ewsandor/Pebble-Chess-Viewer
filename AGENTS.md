@@ -19,6 +19,13 @@ The app targets multiple Pebble watch models:
 - flint (Pebble 2 Duo)
 - gabbro (Pebble Round 2)
 
+## Toolchain
+
+The pebble-tool and SDK versions are pinned in `tools/setup_env.sh`. Run it to
+install or repair the toolchain (pebble-tool, SDK, IPv4 shim for IPv6-less
+containers, `npm ci`); CI and Copilot run it via `.github/actions/setup-pebble`.
+Check for an existing install first (`command -v pebble`, `pebble sdk list`).
+
 ## Commands
 
 ```bash
