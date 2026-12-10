@@ -28,8 +28,13 @@ Scripts are in `.claude/skills/pebble-stack/scripts/`.
 Found with `depth.py --top` and `frames.py` on a **release** build of commit
 `1005507`, 2026-12-10, SDK 4.44. **Static, app frames only**: SDK, libm and firmware
 frames count as 0, and PebbleOS adds about 400-700 B. Re-measure after changes.
-Runtime (probe) numbers for this app are **not yet recorded**; run section 2 and add
-them here.
+Runtime (probe, section 2) on the basalt emulator, fixtures debug build of commit
+`43e82a3`, 2026-12-10, measured twice with `repro.sh`: peak **1,792 of 2,048 B**, about 256 B
+of headroom, which is below the 300 B target. The peak is reached at launch, while the
+first burst of AppMessages (MSG 2, 3, 5, 6) is handled, before any button press; driving
+the buttons afterwards did not raise it. The round value (0x700) has not been
+explained, so confirm with `stack_probe_check()` calls in `prv_inbox_received` before
+acting on it. The probe does not work on aplite (see section 2).
 
 | Path (function pointers are separate roots) | aplite | basalt | emery |
 |---|---:|---:|---:|
@@ -99,8 +104,8 @@ The probe paints the stack below `main` at start-up and logs
 `STACK_PEAK n of 2048 bytes after <where>` whenever the peak grows. It assumes
 PebbleOS puts the stack directly below the app image (`__pbl_app_info`) and disables
 itself with a `STACK_PROBE disabled` line if `main`'s stack pointer is not within 512 B
-below it. That layout is unverified on aplite for this app; check the first log line
-there. It is measurement only: **do not commit it.**
+below it. On aplite the stack is not there (measured: `sp 0x200187d7, image 0x2001a2a4`),
+so the probe disables itself; use the static numbers for aplite. It is measurement only: **do not commit it.**
 
 ```bash
 cp .claude/skills/pebble-stack/probe/stack_probe.[ch] src/c/
@@ -126,7 +131,7 @@ rm src/c/stack_probe.[ch]; git checkout src/c/main.c   # when finished
   bounces), rapid alternating presses, Select status cycling, long-press Select (refresh)
   followed by steps while the phone's reply is processed, and a held Down. It greps
   the `STACK_` lines. Warm the emulator up first (`pebble-test` skill). It needs a running
-  emulator; it was not exercised when the skill was written.
+  emulator. On platforms other than chalk it does not press Back, which would exit the app.
 - **Physical watch:** install the probe build with `pebble install --phone <ip>`, run
   `pebble logs --phone <ip>`, do the same steps by hand, then stop the log stream.
 - **Compare:** always measure the base commit and your change with the same steps on the

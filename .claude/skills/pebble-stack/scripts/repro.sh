@@ -29,8 +29,9 @@ for round in 1 2 3; do
   q $B click up --repeat 6 --interval 60
 done
 # Status modes (Select cycles; on chalk it opens details, Back returns).
+# Back exits the app on every other platform, so press it only on chalk.
 q $B click select --repeat 6 --interval 300
-q $B click back
+[ "$P" = chalk ] && q $B click back
 # Long-press Select (700 ms threshold) requests a refresh; then steps right after it,
 # while the phone's reply (the largest handler, prv_inbox_received) is being processed.
 for round in 1 2; do

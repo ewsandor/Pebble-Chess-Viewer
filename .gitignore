@@ -2,3 +2,4 @@ node_modules/
 build/
 .lock-waf*
 *.pbw
+__pycache__/
