@@ -233,7 +233,7 @@ REQUIREMENTS.md.
 | A-8 | Platform lifecycle limits are accepted: data refreshes only while the app is open. The pin is synchronized **whenever the next expiring game changes during a session**, not strictly at exit. Pins cannot launch the app. | GL-2, GL-4 | §3.2, §3.5 |
 | A-9 | Urgency thresholds (background color, A-20): **yellow** when remaining ≤ 25 %, or ≤ 1 day *and* the move period exceeds 1 day. **Red** when remaining ≤ 10 %, or ≤ 1 hour *and* the move period exceeds 1 hour. | SB-4 | Under the literal rule, a 1-day game would turn yellow immediately. |
 | A-10 | Localization uses an application string table selected by `i18n_get_system_locale()` (the PushTo Tool pattern). | L10N-1 | The SDK has no string-table framework. |
-| A-11 | Default pieces: **Wikimedia Commons "Cburnett" set**, used under its BSD-3-Clause option and hand-tuned at 16 px and 20 px. Another set may replace it later. | ART-3 | The set is multi-licensed (GFDL / CC BY-SA 3.0 / BSD-3 / GPL). BSD-3 is MIT-compatible. |
+| A-11 | Default pieces: **an original pixel-art set in Pebble's iconography style**, drawn separately at 16 px and 20 px. It replaces the earlier Cburnett-based sprites, which were too small and thin to read well. The Cburnett set (BSD-3-Clause option) remains the source of the knight icons. | ART-3 | Original art needs no third-party license. Merida, the other familiar set, is GPL and loses the same detail at this size. |
 | A-12 | Gabbro uses the **22 px squares** of MS-2. The 176 px board reaches the bezel at its corners, over the time ring (A-18), for a more immersive view. | MS-2 | Preferred over a smaller board inside a thick ring. |
 | A-13 | The **watch holds as many games as its RAM allows** and never caches games in flash. Excess games are dropped from the end of the sorted list. The last page shows a "N more games not shown" notice. | MS-8 | Flash-wear mitigation. The phone caches games in `localStorage` instead. |
 | A-14 | Clocks status mode for correspondence: the side to move shows its remaining time. The waiting side shows its full per-move allowance (e.g. "3d"). | SB-1 | Only one correspondence clock runs at a time. |
@@ -740,6 +740,9 @@ has the same color as the dark squares (A-20).
   2. last-move from/to highlight
   3. check highlight on the side-to-move's king
   4. piece sprites, centered within each square
+
+  On B&W, the last-move corner brackets are drawn after the pieces instead, because the
+  piece halos reach the edge of the square.
 - **Checked side.** FEN side-to-move is carried independently of the actionable user-turn
   flag, which is false for ended games. Checkmate therefore still highlights the losing king.
 - **Drawing method.** The custom layer update procedure draws the board from the model along
@@ -749,7 +752,8 @@ has the same color as the dark squares (A-20).
   - Color rendering uses alpha-transparent sheets with `GCompOpSet`.
   - B&W rendering first draws a silhouette mask with `GCompOpOr`, then the monochrome piece
     with `GCompOpAnd`. A one-pixel white halo preserves contrast on dithered squares without
-    replacing the rectangular sprite background.
+    replacing the rectangular sprite background. Mask sprites are 18 px, one pixel larger than
+    the piece on every side, so the halo is complete around pieces that fill the 16 px sprite.
 
 ### 8.4 Color themes (MS-4)
 
@@ -927,15 +931,22 @@ current urgency background, and the cached game stays visible.
 
 ### 8.10 Artwork (ART-1 … ART-4)
 
-- **Pieces.** Cburnett SVG (A-11), rasterized at 16 px and 20 px and quantized to three
-  opaque colors plus a transparent palette entry.
+- **Pieces.** Original pixel art (A-11) in black, white and transparent, following Pebble's
+  [iconography style guide](https://github.com/pebble-dev/iconography/blob/master/STYLE-GUIDE.md):
+  closed, filled shapes with few details.
+  - The sources are text pixel maps, `resources/source/pieces-16.txt` and `pieces-20.txt`.
+    `tools/render-pieces.py` regenerates the sheets using Pillow. Normal builds use the
+    checked-in PNGs.
+  - White pieces have a 2 px outline at 20 px and a 1 px outline at 16 px, where 2 px would
+    fill the shapes in. All pieces except pawns share a base line at the same height, and
+    rooks also have a 1 px line under the crown.
+  - Black rooks and knights use the outlines of the white ones. The other black pieces are
+    slightly slimmer at 20 px so that their notches stay open.
   - Color sheets are `pieces_16.png` (192×16, 2-bit) and `pieces_20.png` (240×20, 2-bit).
     The 20 px sheet is included only for emery and gabbro.
-  - B&W platforms use `pieces_16_mono.png` and `pieces_16_mask.png` (192×16, 1-bit each).
-  - The pieces use size-specific, pixel-aligned SVGs based on the Cburnett artwork;
-    dark pieces have a dark fill with light details. `tools/render-pieces.py`
-    regenerates the sheets from the source SVGs using Inkscape and Pillow.
-    Normal builds use the checked-in PNGs.
+  - `pieces_16~chalk.png` replaces the 16 px sheet on chalk. The black king's cross is 1 px
+    shorter, so it does not touch a piece above it on chalk's 16 px squares.
+  - B&W platforms use `pieces_16_mono.png` (192×16) and `pieces_16_mask.png` (216×18), 1-bit each.
 - **App icon.** A straight-segment version of the Cburnett white knight on a transparent
   25×25 menu icon, with a 2 px outline. Store icons are 80×80 and 144×144 PNGs on
   tournament green (`#55aa55`, matching `GColorMayGreen`). `tools/render-icons.py`
@@ -1346,7 +1357,7 @@ Farewell To King is not a dependency (A-1).
 |---|---|---|
 | chess.com Published-Data API | chess.com PubAPI terms; no chess.com board palette or piece designs used | "Game data courtesy of chess.com" (About section, CREDITS.md) |
 | lichess.org API | lichess API terms (free, open source, AGPL server; data CC0) | "Game data courtesy of lichess.org" |
-| Cburnett chess pieces (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
+| Cburnett knight, used for the icons (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
 | Pebble system icons | Pebble SDK | Not redistributed (referenced by `system://` URI) |
 
 ### 14.3 Build integration

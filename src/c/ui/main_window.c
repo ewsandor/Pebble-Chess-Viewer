@@ -31,6 +31,8 @@ typedef struct {
 static GBitmap *s_piece_sheet;
 static GBitmap *s_pieces[12];
 #if !defined(PBL_COLOR)
+// The mask sprites are this much larger than the pieces on every side.
+#define PIECE_HALO 1
 static GBitmap *s_piece_mask_sheet;
 static GBitmap *s_piece_masks[12];
 #endif
@@ -83,6 +85,7 @@ static void prv_draw_dither(GContext *ctx, GRect rect) {
   }
 }
 
+#if !defined(PBL_COLOR)
 static void prv_draw_corner_markers(GContext *ctx, GRect rect) {
   const int16_t n = 4;
   graphics_draw_line(ctx, GPoint(rect.origin.x, rect.origin.y),
@@ -102,6 +105,7 @@ static void prv_draw_corner_markers(GContext *ctx, GRect rect) {
   graphics_draw_line(ctx, GPoint(rect.origin.x + rect.size.w - 1, rect.origin.y + rect.size.h - 1),
                      GPoint(rect.origin.x + rect.size.w - 1, rect.origin.y + rect.size.h - n - 1));
 }
+#endif
 
 static void prv_board_geometry(GRect bounds, int16_t *x, int16_t *y,
                                int16_t *square, uint8_t *sprite_size) {
@@ -125,6 +129,30 @@ static void prv_board_geometry(GRect bounds, int16_t *x, int16_t *y,
     *y = 24;
     *square = 18;
     *sprite_size = 16;
+  }
+}
+
+static void prv_draw_last_move(GContext *ctx, const Game *game, int16_t board_x,
+                               int16_t board_y, int16_t square) {
+  const uint8_t squares[2] = {game->last_from, game->last_to};
+  for (uint8_t i = 0; i < 2; i++) {
+    if (squares[i] >= 64) {
+      continue;
+    }
+    uint8_t row = squares[i] / 8;
+    uint8_t col = squares[i] % 8;
+    if (!(game->flags & GAME_FLAG_USER_WHITE)) {
+      row = 7 - row;
+      col = 7 - col;
+    }
+    const GRect rect = GRect(board_x + col * square, board_y + row * square, square, square);
+#if defined(PBL_COLOR)
+    graphics_context_set_fill_color(ctx, theme_get()->last_move);
+    graphics_fill_rect(ctx, rect, 0, GCornerNone);
+#else
+    graphics_context_set_stroke_color(ctx, GColorBlack);
+    prv_draw_corner_markers(ctx, rect);
+#endif
   }
 }
 
@@ -157,27 +185,8 @@ static void prv_draw_board(GContext *ctx, const Game *game, GRect bounds) {
     return;
   }
 
-  if (game->last_from < 64 || game->last_to < 64) {
-    const uint8_t squares[2] = {game->last_from, game->last_to};
-    for (uint8_t i = 0; i < 2; i++) {
-      if (squares[i] >= 64) {
-        continue;
-      }
-      uint8_t row = squares[i] / 8;
-      uint8_t col = squares[i] % 8;
-      if (!(game->flags & GAME_FLAG_USER_WHITE)) {
-        row = 7 - row;
-        col = 7 - col;
-      }
-      GRect rect = GRect(board_x + col * square, board_y + row * square, square, square);
-      if (color) {
-        graphics_context_set_fill_color(ctx, theme->last_move);
-        graphics_fill_rect(ctx, rect, 0, GCornerNone);
-      } else {
-        graphics_context_set_stroke_color(ctx, GColorBlack);
-        prv_draw_corner_markers(ctx, rect);
-      }
-    }
+  if (color) {
+    prv_draw_last_move(ctx, game, board_x, board_y, square);
   }
 
   if (game->flags & GAME_FLAG_CHECK) {
@@ -215,11 +224,17 @@ static void prv_draw_board(GContext *ctx, const Game *game, GRect bounds) {
         continue;
       }
       graphics_context_set_compositing_mode(ctx, GCompOpOr);
-      graphics_draw_bitmap_in_rect(ctx, s_piece_masks[index], rect);
+      graphics_draw_bitmap_in_rect(ctx, s_piece_masks[index],
+                                   grect_inset(rect, GEdgeInsets(-PIECE_HALO)));
       graphics_context_set_compositing_mode(ctx, GCompOpAnd);
 #endif
       graphics_draw_bitmap_in_rect(ctx, s_pieces[index], rect);
     }
+  }
+
+  // The piece halos reach the edge of the square and would erase the markers.
+  if (!color) {
+    prv_draw_last_move(ctx, game, board_x, board_y, square);
   }
 }
 
@@ -943,9 +958,10 @@ static void prv_window_load(Window *window) {
   s_piece_sheet = gbitmap_create_with_resource(RESOURCE_ID_PIECES_16_MONO);
   s_piece_mask_sheet = gbitmap_create_with_resource(RESOURCE_ID_PIECES_16_MASK);
   if (s_piece_mask_sheet) {
+    const uint8_t mask_size = sprite_size + 2 * PIECE_HALO;
     for (uint8_t i = 0; i < 12; i++) {
       s_piece_masks[i] = gbitmap_create_as_sub_bitmap(s_piece_mask_sheet,
-          GRect(i * sprite_size, 0, sprite_size, sprite_size));
+          GRect(i * mask_size, 0, mask_size, mask_size));
     }
   }
 #endif

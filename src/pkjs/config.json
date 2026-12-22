@@ -152,7 +152,7 @@
       },
       {
         "type": "text",
-        "defaultValue": "<ul style=\"padding-left: 1.25em\"><li style=\"list-style-type: disc\">Chess pieces by Colin M. L. Burnett (Cburnett), via Wikimedia Commons. Licensed under the BSD 3-Clause License; adapted for Pebble displays.</li></ul>"
+        "defaultValue": "<ul style=\"padding-left: 1.25em\"><li style=\"list-style-type: disc\">Chess pieces drawn for this app. Knight icon based on the chess pieces by Colin M. L. Burnett (Cburnett), via Wikimedia Commons, licensed under the BSD 3-Clause License.</li></ul>"
       },
       {
         "type": "heading",
