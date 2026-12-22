@@ -142,6 +142,7 @@ wscript                Pebble SDK build rules
 See [DESIGN.md](DESIGN.md) for the application behavior, APIs, limitations, and
 implementation deviations.
 
-To regenerate piece sheets from the source SVGs, run `python tools/render-pieces.py`
-with ImageMagick and Pillow installed. Color sprites preserve transparency;
-monochrome sprites use silhouette masks. Normal builds use the checked-in PNGs.
+The board pieces are text pixel maps in `resources/source/pieces-16.txt` and
+`pieces-20.txt`. After editing them, run `python tools/render-pieces.py` (needs
+Pillow) to regenerate the sheets. Color sprites preserve transparency; monochrome
+sprites use silhouette masks. Normal builds use the checked-in PNGs.
