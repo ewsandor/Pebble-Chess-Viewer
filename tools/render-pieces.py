@@ -46,8 +46,12 @@ def render_color(pieces, size, path):
 
 
 def render_mono(pieces, size):
-    """Write the 1-bit sprites and the larger silhouette mask that forms their halo."""
-    mask_size = size + 2 * HALO
+    """Write the 1-bit sprites and the larger silhouette mask that forms their halo.
+
+    The sprite sits in the top left corner of its mask, so the halo stays inside
+    the square.
+    """
+    mask_size = size + HALO
     mono = Image.new("1", (size * len(NAMES), size), 1)
     mask = Image.new("1", (mask_size * len(NAMES), mask_size), 0)
     for index, name in enumerate(NAMES):
@@ -57,7 +61,7 @@ def render_mono(pieces, size):
                 if pixel == ".":
                     continue
                 mono.putpixel((index * size + x, y), int(pixel == "o"))
-                silhouette.putpixel((x + HALO, y + HALO), 255)
+                silhouette.putpixel((x, y), 255)
         halo = silhouette.filter(ImageFilter.MaxFilter(2 * HALO + 1))
         mask.paste(halo.convert("1"), (index * mask_size, 0))
     mono.save(OUTPUT / f"pieces_{size}_mono.png")
@@ -65,11 +69,9 @@ def render_mono(pieces, size):
 
 
 small = load_pieces(16)
+# The 16 px sprites sit on 16 and 17 px squares, where the tall black king's cross
+# would touch the piece or board frame above it, so its top row is left off.
+small["black king"] = ["." * 16] + small["black king"][1:]
 render_color(small, 16, OUTPUT / "pieces_16.png")
 render_mono(small, 16)
 render_color(load_pieces(20), 20, OUTPUT / "pieces_20.png")
-
-# Chalk's squares are only 16 px, so a piece above would touch the tall black king's cross.
-chalk = dict(small)
-chalk["black king"] = ["." * 16] + small["black king"][1:]
-render_color(chalk, 16, OUTPUT / "pieces_16~chalk.png")

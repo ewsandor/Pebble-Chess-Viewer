@@ -108,9 +108,9 @@ Each REQUIREMENTS.md statement is assigned an identifier, used in the rest of th
 | UI-2 | Single main view plus status bar; optional details screen on chalk only | §8.1, §8.6 |
 | UI-3 | Message screens for warnings, errors and navigation | §8.9, A-21 |
 | UI-4 | Natural slide and end-of-list animations | §8.8 |
-| MS-1 | Full-width board below the status bar | §8.2 |
+| MS-1 | Board spanning the screen width below the status bar | §8.2 |
 | MS-2 | 16 px and 20 px sprites; 18/24 px squares (16/22 px on round) | §8.2, A-12 |
-| MS-3 | Optional board border | §8.2 |
+| MS-3 | Board border | §8.2 |
 | MS-4 | Color themes: tournament (default), wood, black-and-white, xboard | §8.4, A-21, A-22 |
 | MS-5 | Dithering on B&W displays | §8.5 |
 | MS-6 | Last-move highlight (color or B&W pattern) | §8.3, §8.5, A-24 |
@@ -703,13 +703,14 @@ edge for 5 s (§7.1).
 
 | Platform class | Square | Sprite | Board origin (x, y) | Board size | Status bar | Font | Notes |
 |---|---|---|---|---|---|---|---|
-| Rect 144×168 (aplite, basalt, diorite, flint) | 18 | 16 | 0, 24 | 144×144 | y 0–23, full width | `GOTHIC_18_BOLD` | Board is full width; no border |
-| emery 200×228 | 24 | 20 | 4, 34 | 192×192 (+1 px outline) | y 0–31 | `GOTHIC_24_BOLD` | Background shows as a 3 px frame around the board |
-| gabbro 260×260 | 22 (A-12) | 20 | 42, 50 | 176×176 | text only, chord y 22–46, x 62–198 | `GOTHIC_18_BOLD` | 4 px time ring at the bezel (A-18), covered by the board corners |
-| chalk 180×180 | 16 | 16 | 26, 26 | 128×128 | none; compact time label in the top chord | `GOTHIC_14_BOLD` | 4 px time ring (A-18); details screen on Select |
+| Rect 144×168 (aplite, basalt, diorite, flint) | 17 | 16 | 4, 28 | 136×136 (+2 px frame) | y 0–23, full width | `GOTHIC_18_BOLD` | Background shows as a 2 px margin around the frame |
+| emery 200×228 | 24 | 20 | 4, 34 | 192×192 (+2 px frame) | y 0–31 | `GOTHIC_24_BOLD` | Background shows as a 2 px margin at the sides |
+| gabbro 260×260 | 22 (A-12) | 20 | 42, 50 | 176×176 (+2 px frame) | text only, chord y 22–46, x 62–198 | `GOTHIC_18_BOLD` | 4 px time ring at the bezel (A-18), covered by the board corners |
+| chalk 180×180 | 16 | 16 | 26, 26 | 128×128 (+2 px frame) | none; compact time label in the top chord | `GOTHIC_14_BOLD` | 4 px time ring (A-18); details screen on Select |
 
-On color displays every board has a 1 px black outline, so it stays distinct when the background
-has the same color as the dark squares (A-20).
+Every board has a 2 px black frame (MS-3). It sets the board apart from the status area, whose
+text is as heavy as the pieces, and keeps it distinct when the background has the same color as
+the dark squares (A-20).
 
 **Gabbro.**
 - The board sits 2 px below center to make room for the status text. Its bottom corners are
@@ -739,7 +740,8 @@ has the same color as the dark squares (A-20).
   1. light and dark squares
   2. last-move from/to highlight
   3. check highlight on the side-to-move's king
-  4. piece sprites, centered within each square
+  4. piece sprites, centered within each square (top left on 17 px squares)
+  5. board frame, outside the squares
 
   On B&W, the last-move corner brackets are drawn after the pieces instead, because the
   piece halos reach the edge of the square.
@@ -752,8 +754,8 @@ has the same color as the dark squares (A-20).
   - Color rendering uses alpha-transparent sheets with `GCompOpSet`.
   - B&W rendering first draws a silhouette mask with `GCompOpOr`, then the monochrome piece
     with `GCompOpAnd`. A one-pixel white halo preserves contrast on dithered squares without
-    replacing the rectangular sprite background. Mask sprites are 18 px, one pixel larger than
-    the piece on every side, so the halo is complete around pieces that fill the 16 px sprite.
+    replacing the rectangular sprite background. Mask sprites are 17 px, the size of a B&W
+    square, with the piece in the top left, so the halo does not reach into other squares.
 
 ### 8.4 Color themes (MS-4)
 
@@ -944,9 +946,9 @@ current urgency background, and the cached game stays visible.
     slightly slimmer at 20 px so that their notches stay open.
   - Color sheets are `pieces_16.png` (192×16, 2-bit) and `pieces_20.png` (240×20, 2-bit).
     The 20 px sheet is included only for emery and gabbro.
-  - `pieces_16~chalk.png` replaces the 16 px sheet on chalk. The black king's cross is 1 px
-    shorter, so it does not touch a piece above it on chalk's 16 px squares.
-  - B&W platforms use `pieces_16_mono.png` (192×16) and `pieces_16_mask.png` (216×18), 1-bit each.
+  - The 16 px black king's cross is 1 px shorter than the sprite allows, so it does not touch a
+    piece or the frame above it on 16 and 17 px squares.
+  - B&W platforms use `pieces_16_mono.png` (192×16) and `pieces_16_mask.png` (204×17), 1-bit each.
 - **App icon.** A straight-segment version of the Cburnett white knight on a transparent
   25×25 menu icon, with a 2 px outline. Store icons are 80×80 and 144×144 PNGs on
   tournament green (`#55aa55`, matching `GColorMayGreen`). `tools/render-icons.py`
