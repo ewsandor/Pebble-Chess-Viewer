@@ -940,7 +940,8 @@ current urgency background, and the cached game stays visible.
     `tools/render-pieces.py` regenerates the sheets using Pillow. Normal builds use the
     checked-in PNGs.
   - White pieces have a 2 px outline at 20 px and a 1 px outline at 16 px, where 2 px would
-    fill the shapes in. All pieces except pawns share a base line at the same height, and
+    fill the shapes in. The 20 px white king has only 1 px above its cross, which leaves room
+    for a cross in the black king's proportions. All pieces except pawns share a base line at the same height, and
     rooks also have a 1 px line under the crown.
   - Black rooks and knights use the outlines of the white ones. The other black pieces are
     slightly slimmer at 20 px so that their notches stay open.
