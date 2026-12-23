@@ -950,15 +950,15 @@ current urgency background, and the cached game stays visible.
   - The 16 px black king's cross is 1 px shorter than the sprite allows, so it does not touch a
     piece or the frame above it on 16 and 17 px squares.
   - B&W platforms use `pieces_16_mono.png` (192×16) and `pieces_16_mask.png` (204×17), 1-bit each.
-- **App icon.** A straight-segment version of the Cburnett white knight on a transparent
-  25×25 menu icon, with a 2 px outline. Store icons are 80×80 and 144×144 PNGs on
-  tournament green (`#55aa55`, matching `GColorMayGreen`). `tools/render-icons.py`
-  regenerates the PNGs from their source SVGs using Inkscape and Pillow. Normal builds
-  use the checked-in PNGs.
+- **App icon.** The 20 px white knight from `pieces-20.txt`, on a transparent 25×25 menu icon.
+  Store icons are the Cburnett knight, as 80×80 and 144×144 PNGs on tournament green
+  (`#55aa55`, matching `GColorMayGreen`).
 - **Timeline icon.** The published knight icon `app://images/CHESS_KNIGHT` (A-19) maps
   the 25×25 app icon and 50×50 and 80×80 timeline PNGs to the three timeline sizes.
-  Their SVG outlines are 2 px, 3 px and 4 px respectively. `tools/render-icons.py`
-  regenerates them.
+  The two larger sizes are straight-segment SVG traces of the same knight, placed as in the
+  menu icon, with 3 px and 4 px outlines (the menu icon's is 2 px).
+- `tools/render-icons.py` regenerates the icon PNGs using Inkscape and Pillow. Normal builds
+  use the checked-in PNGs.
 - **Fonts.** System Gothic fonts only.
 
 ### 8.11 Mock-ups
@@ -1360,7 +1360,7 @@ Farewell To King is not a dependency (A-1).
 |---|---|---|
 | chess.com Published-Data API | chess.com PubAPI terms; no chess.com board palette or piece designs used | "Game data courtesy of chess.com" (About section, CREDITS.md) |
 | lichess.org API | lichess API terms (free, open source, AGPL server; data CC0) | "Game data courtesy of lichess.org" |
-| Cburnett knight, used for the icons (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
+| Cburnett knight, used for the store icons (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
 | Pebble system icons | Pebble SDK | Not redistributed (referenced by `system://` URI) |
 
 ### 14.3 Build integration

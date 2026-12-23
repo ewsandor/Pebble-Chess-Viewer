@@ -68,10 +68,11 @@ def render_mono(pieces, size):
     mask.save(OUTPUT / f"pieces_{size}_mask.png")
 
 
-small = load_pieces(16)
-# The 16 px sprites sit on 16 and 17 px squares, where the tall black king's cross
-# would touch the piece or board frame above it, so its top row is left off.
-small["black king"] = ["." * 16] + small["black king"][1:]
-render_color(small, 16, OUTPUT / "pieces_16.png")
-render_mono(small, 16)
-render_color(load_pieces(20), 20, OUTPUT / "pieces_20.png")
+if __name__ == "__main__":
+    small = load_pieces(16)
+    # The 16 px sprites sit on 16 and 17 px squares, where the tall black king's cross
+    # would touch the piece or board frame above it, so its top row is left off.
+    small["black king"] = ["." * 16] + small["black king"][1:]
+    render_color(small, 16, OUTPUT / "pieces_16.png")
+    render_mono(small, 16)
+    render_color(load_pieces(20), 20, OUTPUT / "pieces_20.png")
