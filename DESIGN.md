@@ -955,8 +955,8 @@ current urgency background, and the cached game stays visible.
   (`#55aa55`, matching `GColorMayGreen`).
 - **Timeline icon.** The published knight icon `app://images/CHESS_KNIGHT` (A-19) maps
   the 25×25 app icon and 50×50 and 80×80 timeline PNGs to the three timeline sizes.
-  The two larger sizes are straight-segment SVG traces of the same knight, placed as in the
-  menu icon, with 3 px and 4 px outlines (the menu icon's is 2 px).
+  The two larger sizes have room for more detail: they are the Cburnett white knight on the
+  board pieces' base, with 3 px and 4 px outlines (the menu icon's is 2 px).
 - `tools/render-icons.py` regenerates the icon PNGs using Inkscape and Pillow. Normal builds
   use the checked-in PNGs.
 - **Fonts.** System Gothic fonts only.
@@ -1360,7 +1360,7 @@ Farewell To King is not a dependency (A-1).
 |---|---|---|
 | chess.com Published-Data API | chess.com PubAPI terms; no chess.com board palette or piece designs used | "Game data courtesy of chess.com" (About section, CREDITS.md) |
 | lichess.org API | lichess API terms (free, open source, AGPL server; data CC0) | "Game data courtesy of lichess.org" |
-| Cburnett knight, used for the store icons (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
+| Cburnett knight, used for the store and timeline icons (Wikimedia Commons) | BSD-3-Clause option of GFDL / CC BY-SA 3.0 / BSD / GPL | Copyright notice and BSD-3 text in CREDITS.md and `LICENSES/` |
 | Pebble system icons | Pebble SDK | Not redistributed (referenced by `system://` URI) |
 
 ### 14.3 Build integration
