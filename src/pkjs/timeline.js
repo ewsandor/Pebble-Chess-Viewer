@@ -3,7 +3,10 @@
 const store = require('./store');
 
 const PIN_ID = 'chessviewer-next';
-const PIN_ICON = 'app://images/CHESS_KNIGHT';
+// The phone app only accepts system icons for local pins; others show as a flag.
+// Use app://images/CHESS_KNIGHT once it supports published icons:
+// https://github.com/coredevices/mobileapp/issues/275
+const PIN_ICON = 'system://images/ALARM_CLOCK';
 const REMINDERS = [
   {key: 'remind1d', offset: 86400, title: 'Chess move due in 1 day'},
   {key: 'remind1h', offset: 3600, title: 'Chess move due in 1 hour'},
