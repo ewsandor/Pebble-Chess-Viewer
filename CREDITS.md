@@ -8,11 +8,11 @@
   Copyright © 2006 Colin M. L. Burnett. They are licensed under the
   [BSD 3-Clause License](LICENSES/BSD-3-Clause-Cburnett.txt).
 
-- The Cburnett knight forms the app and store icons. The menu and timeline icons
-  redraw it with straight, pixel-aligned segments.
+- The Cburnett knight forms the store icons and, on a base, the 50 px and 80 px
+  timeline icons.
 
-- The board pieces are original pixel art made for this app, following Pebble's
-  iconography style. Their sources are the pixel maps `pieces-16.txt` and
+- The board pieces and menu icon are original pixel art made for this app,
+  following Pebble's iconography style. Their sources are the pixel maps `pieces-16.txt` and
   `pieces-20.txt` in [`resources/source/`](resources/source/).
 
 ## Libraries

@@ -33,7 +33,7 @@ test('includes only enabled future reminders in the timeline pin', function() {
   assert.equal(pin.id, 'chessviewer-next');
   assert.equal(pin.layout.title, 'Your move vs Opponent');
   assert.equal(pin.reminders.length, 2);
-  assert.equal(pin.layout.tinyIcon, 'app://images/CHESS_KNIGHT');
+  assert.equal(pin.layout.tinyIcon, 'system://images/ALARM_CLOCK');
   for (const reminder of pin.reminders) {
     assert.equal(reminder.layout.tinyIcon, pin.layout.tinyIcon);
   }
@@ -58,8 +58,8 @@ test('refreshes an existing pin when its icon changes and then avoids duplicate 
     await timeline.sync([game], settings);
     await timeline.sync([game], settings);
     assert.equal(inserted.length, 1);
-    assert.equal(inserted[0].layout.tinyIcon, 'app://images/CHESS_KNIGHT');
-    assert.equal(store.loadPinTarget().icon, 'app://images/CHESS_KNIGHT');
+    assert.equal(inserted[0].layout.tinyIcon, 'system://images/ALARM_CLOCK');
+    assert.equal(store.loadPinTarget().icon, 'system://images/ALARM_CLOCK');
   } finally {
     delete global.localStorage;
     delete global.Pebble;
