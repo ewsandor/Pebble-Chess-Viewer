@@ -28,6 +28,8 @@ changing behavior, and update it when you change what it describes.
   time, logging. `src/c/ui/`: board, status, message screens, themes, App Glance.
 - `src/pkjs/index.js`: phone entry point (configuration, polling, cache,
   aggregation, AppMessage, timeline). `src/pkjs/sources/`: chess.com and lichess adapters.
+- `src/plugin/`: Pebble plugin sharing game status with other apps (DESIGN.md §9.3);
+  `wscript` joins it and the modules it requires into `build/plugin.js`.
 - Build modes (`wscript --mode`): `release`, `debug` (own UUID), `fixtures`
   (network-free sample games, own UUID), `store` (store screenshot capture).
 - `test/host` (native C with a Pebble API shim), `test/pkjs` (Node.js),

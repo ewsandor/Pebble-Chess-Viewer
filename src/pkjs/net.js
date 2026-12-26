@@ -7,6 +7,16 @@ let requestQueue = Promise.resolve();
 const freshUntil = {};
 const rateLimitedUntil = {};
 const invalidCache = {};
+let defaultTimeout = 20000;
+let useHttpCache = true;
+let Transport = null;
+
+// The plugin runs without XMLHttpRequest and must leave the app's HTTP cache alone.
+function configure(options) {
+  Transport = options.transport || null;
+  useHttpCache = options.cache !== false;
+  defaultTimeout = options.timeout || 20000;
+}
 
 function rememberFreshness(url, xhr) {
   const control = xhr.getResponseHeader('Cache-Control') || '';
@@ -36,15 +46,15 @@ function request(url, options) {
         reject({code: 'RATE_LIMIT', status: 429, url: url, retryAfter: remaining});
         return;
       }
-      const cached = invalidCache[url] ? null : store.getHttpCache(url);
+      const cached = !useHttpCache || invalidCache[url] ? null : store.getHttpCache(url);
       if (!unconditional && !requestOptions.revalidate && cached !== null &&
           Date.now() < freshUntil[url]) {
         resolve({body: cached, status: 200, notModified: true});
         return;
       }
-      const xhr = new XMLHttpRequest();
+      const xhr = Transport ? new Transport() : new XMLHttpRequest();
       xhr.open('GET', url, true);
-      xhr.timeout = requestOptions.timeout || 20000;
+      xhr.timeout = requestOptions.timeout || defaultTimeout;
       xhr.setRequestHeader('Accept', requestOptions.accept || 'application/json');
       xhr.setRequestHeader('X-Requested-With', 'Pebble-Chess-Viewer/0.4.0');
       const etag = !unconditional && cached !== null && store.getEtag(url);
@@ -75,6 +85,10 @@ function request(url, options) {
             status: xhr.status, url: url, retryAfter: delay});
           return;
         }
+        if (!useHttpCache) {
+          resolve({body: xhr.responseText, status: xhr.status, notModified: false});
+          return;
+        }
         const responseEtag = xhr.getResponseHeader('ETag');
         const noStore = /\bno-store\b/i.test(xhr.getResponseHeader('Cache-Control') || '');
         const saved = store.setHttpCache(url, noStore ? null : xhr.responseText);
@@ -86,8 +100,10 @@ function request(url, options) {
         else freshUntil[url] = 0;
         resolve({body: xhr.responseText, status: xhr.status, notModified: false});
       };
-      xhr.onerror = function() {
-        reject({code: 'NETWORK_ERROR', status: xhr.status, url: url});
+      xhr.onerror = function(error) {
+        // fetch rejects with NotAllowedError when the user has not allowed the domain.
+        const denied = error && error.name === 'NotAllowedError';
+        reject({code: denied ? 'PERMISSION_DENIED' : 'NETWORK_ERROR', status: xhr.status, url: url});
       };
       xhr.ontimeout = function() {
         reject({code: 'TIMEOUT', status: xhr.status, url: url});
@@ -124,6 +140,7 @@ function parseJson(response) {
 }
 
 module.exports = {
+  configure: configure,
   request: request,
   parseJson: parseJson
 };

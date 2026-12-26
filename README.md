@@ -113,6 +113,12 @@ gives a short vibration unless Quiet Time is active.
 Chess.com's public API exposes ongoing daily games, not live-game positions; Lichess delays public
 ongoing-game exports by 3–60 seconds. A manual refresh also respects cooldowns.
 
+## Plugin (prototype)
+
+With Pebble mobile app 2.0.0 or later, other apps and watchfaces can read your ongoing games
+from this app's plugin: game counts, the next deadline, and each game's opponent, turn, time
+left and last move. It uses the usernames set above. See [DESIGN.md](DESIGN.md) §9.3.
+
 ## Controls
 
 - Up and Down move between the available games.
@@ -132,6 +138,7 @@ app submits the next-move pin and reminders through the Pebble timeline API.
 ```text
 src/c/                 Watch app, game model, AppMessage, UI, App Glance
 src/pkjs/              Phone-side configuration, API clients, cache and protocol
+src/plugin/            Pebble plugin that shares game status with other apps
 resources/             Piece sheets, app icon and source artwork
 test/pkjs/             Node.js unit tests
 DESIGN.md              Architecture, behavior and implementation decisions

@@ -98,6 +98,64 @@
         "required": false
       }
     ],
+    "plugin": {
+      "description": "Your ongoing Chess.com and Lichess games: how many are waiting for you, the next deadline, and each game's opponent, turn, time left and last move.",
+      "script": "build/plugin.js",
+      "sources": [
+        {
+          "category": "chess",
+          "items": [
+            "summary"
+          ],
+          "properties": {
+            "active_games": [
+              "numericValue",
+              "shortText"
+            ],
+            "your_turn_games": [
+              "numericValue",
+              "shortText"
+            ],
+            "next_deadline": [
+              "timestamp"
+            ]
+          },
+          "suggestedRefreshIntervalSec": 300
+        },
+        {
+          "category": "chess",
+          "items": [
+            "game"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "source": [
+              "shortText",
+              "longText"
+            ],
+            "your_turn": [
+              "boolean",
+              "shortText"
+            ],
+            "deadline": [
+              "timestamp"
+            ],
+            "time_left": [
+              "shortText"
+            ],
+            "last_move": [
+              "shortText",
+              "longText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 300
+        }
+      ]
+    },
     "resources": {
       "media": [
         {

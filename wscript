@@ -4,6 +4,7 @@
 # Feel free to customize this to your needs.
 #
 import os.path
+import re
 
 top = '.'
 out = 'build'
@@ -42,6 +43,52 @@ def apply_build_variant(ctx):
     ctx.env.BUNDLE_NAME = 'chess-viewer-' + mode + '.pbw'
 
 
+def write_plugin_script(ctx):
+    """Bundle the plugin into one file: the SDK copies `plugin.script` into the pbw as it is."""
+    # Store captures never read the plugin, so they carry the release one.
+    fixtures = getattr(ctx.options, 'mode', 'release') == 'fixtures'
+    entry = 'src/plugin/fixture-entry.js' if fixtures else 'src/plugin/entry.js'
+    require = re.compile(r"require\('([^']+)'\)")
+    modules = {}
+
+    def add(path):
+        if path in modules:
+            return
+        modules[path] = None
+        node = ctx.path.find_node(path)
+        if node is None:
+            ctx.fatal('Plugin module not found: ' + path)
+
+        def resolve(match):
+            if not match.group(1).startswith('.'):
+                ctx.fatal('The plugin can only require local files: ' + match.group(1))
+            target = os.path.normpath(os.path.join(os.path.dirname(path), match.group(1)))
+            target = target.replace(os.sep, '/') + '.js'
+            add(target)
+            return "require('%s')" % target
+
+        modules[path] = require.sub(resolve, node.read(encoding='utf-8'))
+
+    add(entry)
+    script = [
+        '(function() {',
+        'const modules = {};',
+        'const loaded = {};',
+        'function require(id) {',
+        '  if (!loaded[id]) {',
+        '    loaded[id] = {exports: {}};',
+        '    modules[id](loaded[id], loaded[id].exports);',
+        '  }',
+        '  return loaded[id].exports;',
+        '}',
+    ]
+    for path in sorted(modules):
+        script.append("modules['%s'] = function(module, exports) {\n%s};" % (path, modules[path]))
+    script.append("require('%s');\n})();\n" % entry)
+    ctx.bldnode.mkdir()
+    ctx.bldnode.make_node('plugin.js').write('\n'.join(script), encoding='utf-8')
+
+
 def options(ctx):
     ctx.load('pebble_sdk')
     ctx.add_option('--mode', dest='mode', default='release',
@@ -56,6 +103,8 @@ def configure(ctx):
     change after calling ctx.load('pebble_sdk') and make sure to set the correct environment first.
     Universal configuration: add your change prior to calling ctx.load('pebble_sdk').
     """
+    # The SDK checks here that the script named in package.json exists.
+    write_plugin_script(ctx)
     ctx.load('pebble_sdk')
     apply_build_variant(ctx)
 
@@ -98,6 +147,8 @@ def build(ctx):
         'store': ('debug-entry.js', 'fixture-entry.js', 'fixtures.js'),
     }.get(mode, ())
     js = [source for source in js if source.name not in excluded]
+
+    write_plugin_script(ctx)
 
     ctx.set_group('bundle')
     ctx.pbl_bundle(binaries=binaries,

@@ -362,6 +362,7 @@ src/pkjs/index.js                  Phone component entry point
 src/pkjs/sources/{chesscom,lichess}.js
 src/pkjs/                          Configuration, storage, network, replay, protocol, timeline
 src/pkjs/{debug-entry,fixture-entry,fixtures}.js
+src/plugin/                        Pebble plugin (§9.3)
 resources/images/                  Piece sheets and app icon
 resources/source/                  Source artwork
 test/host/                         Native C test harness
@@ -1033,6 +1034,28 @@ Not compiled on aplite (`PBL_PLATFORM_APLITE`), where the system shows the defau
 - Inserting a pin with the same `id` replaces its reminders, so reminders are removed when the
   next expiring game changes (GL-3).
 
+### 9.3 Pebble plugin (prototype, [#27](https://github.com/ewsandor/Pebble-Chess-Viewer/issues/27))
+
+The `.pbw` also carries a read-only plugin, so other apps and watchfaces can show game status.
+It declares category `chess`:
+
+| Item | Instances | Properties |
+|---|---|---|
+| `summary` | One | `active_games`, `your_turn_games`, `next_deadline` (your turn only) |
+| `game` | One per ongoing game: your turn first, then soonest deadline | `name` (opponent), `source`, `your_turn`, `deadline`, `time_left`, `last_move` |
+
+- `instanceId` is the game key. Unknown properties are omitted. There are no images, actions,
+  plugin-defined permissions or pin changes.
+- The plugin reuses the source adapters and ordering, fetching ongoing games only, with the
+  usernames from the app's settings. It uses `fetch`, skips the app's HTTP cache, and writes
+  only its own `chess-viewer-plugin-v1` key.
+- The phone cold-starts it for each request (suggested every 300 s). Requests time out after
+  8 s each, within the host's 20 s. If a source fails or is rate limited, its last result (up to
+  1 h old) is used, or the other source is served alone.
+- The SDK copies the plugin script into the `.pbw` without bundling, so `wscript` joins
+  `src/plugin/` and the modules it requires into `build/plugin.js`. The fixtures build serves
+  the sample games.
+
 ---
 
 ## 10. Configuration, Messaging and Persistence
@@ -1502,6 +1525,7 @@ items have been updated to reflect the delivered behavior.
 | Additional chess services and arbitrary FEN endpoints | New `src/pkjs/sources/*.js` adapter producing the normalized record (§7.3); `FLAGS` source bits reserve values 2–3 |
 | Optional lichess personal token (exact live clocks via `/api/account/playing`) | `sources/lichess.js` alternate path; Clay password field |
 | Streaming for live lichess games | `net.js` stream adapter, once incremental XHR is documented (A-4) |
+| More plugin data: board image, actions (§9.3, [#27](https://github.com/ewsandor/Pebble-Chess-Viewer/issues/27)) | `src/plugin/index.js`; `image` shape when `iconPixelSize` is requested |
 | Open the game on the phone | Not supported by the SDK today. Would use an AppMessage-triggered `Pebble.openURL` if permitted. |
 | Move entry / voice | Requires OAuth and write APIs; out of scope |
 | Additional accounts | Source adapters keyed by (service, user); `FLAGS` gains an account index |
