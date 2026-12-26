@@ -120,7 +120,8 @@ function count(value) {
 
 function timeLeft(seconds) {
   const left = Math.max(0, seconds);
-  if (left >= 86400) return Math.floor(left / 86400) + 'd';
+  // Hours up to two days, so that rounding down never hides most of a day.
+  if (left >= 2 * 86400) return Math.floor(left / 86400) + 'd';
   if (left >= 3600) return Math.floor(left / 3600) + 'h';
   return Math.floor(left / 60) + 'm';
 }

@@ -101,11 +101,21 @@
     "plugin": {
       "description": "Your ongoing Chess.com and Lichess games: how many are waiting for you, the next deadline, and each game's opponent, turn, time left and last move.",
       "script": "build/plugin.js",
+      "definesPermissions": [
+        {
+          "name": "ChessGames",
+          "label": "Read your chess games",
+          "kind": "read"
+        }
+      ],
       "sources": [
         {
           "category": "chess",
           "items": [
             "summary"
+          ],
+          "callerPermissions": [
+            "ChessGames"
           ],
           "properties": {
             "active_games": [
@@ -126,6 +136,9 @@
           "category": "chess",
           "items": [
             "game"
+          ],
+          "callerPermissions": [
+            "ChessGames"
           ],
           "properties": {
             "name": [

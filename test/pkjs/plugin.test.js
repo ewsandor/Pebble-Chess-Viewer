@@ -79,6 +79,19 @@ test('summarizes games and the next deadline of your turns', async function(cont
   assert.equal(properties.next_deadline.timestamp.value, NOW + 12 * 60);
 });
 
+test('formats time left in hours up to two days', function() {
+  assert.deepEqual([-5, 59 * 60, 3600, 47 * 3600, 48 * 3600 - 1, 48 * 3600].map(plugin.timeLeft),
+    ['0m', '59m', '1h', '47h', '47h', '2d']);
+});
+
+test('guards every source with the plugin permission', function() {
+  const declared = require('../../package.json').pebble.plugin;
+  const names = declared.definesPermissions.map(function(permission) { return permission.name; });
+  declared.sources.forEach(function(source) {
+    assert.deepEqual(source.callerPermissions, names);
+  });
+});
+
 test('asks for a username without making requests', async function(context) {
   const result = await run(context, 'summary', OK);
   assert.equal(result.error.code, 'PLUGIN_UNAVAILABLE');

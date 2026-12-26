@@ -1044,8 +1044,12 @@ It declares category `chess`:
 | `summary` | One | `active_games`, `your_turn_games`, `next_deadline` (your turn only) |
 | `game` | One per ongoing game: your turn first, then soonest deadline | `name` (opponent), `source`, `your_turn`, `deadline`, `time_left`, `last_move` |
 
-- `instanceId` is the game key. Unknown properties are omitted. There are no images, actions,
-  plugin-defined permissions or pin changes.
+- Both items require the plugin's `ChessGames` permission ("Read your chess games", kind
+  `read`). A consumer declares it in `usesPermissions` with this app's UUID.
+- `time_left` rounds down: minutes under an hour, hours under 48 h, then days.
+
+- `instanceId` is the game key. Unknown properties are omitted. There are no images, actions or
+  pin changes.
 - The plugin reuses the source adapters and ordering, fetching ongoing games only, with the
   usernames from the app's settings. It uses `fetch`, skips the app's HTTP cache, and writes
   only its own `chess-viewer-plugin-v1` key.

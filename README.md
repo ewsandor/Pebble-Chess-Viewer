@@ -117,7 +117,8 @@ ongoing-game exports by 3–60 seconds. A manual refresh also respects cooldowns
 
 With Pebble mobile app 2.0.0 or later, other apps and watchfaces can read your ongoing games
 from this app's plugin: game counts, the next deadline, and each game's opponent, turn, time
-left and last move. It uses the usernames set above. See [DESIGN.md](DESIGN.md) §9.3.
+left and last move. They need your "Read your chess games" permission. It uses the
+usernames set above. See [DESIGN.md](DESIGN.md) §9.3.
 
 ## Controls
 
